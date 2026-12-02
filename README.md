@@ -57,6 +57,10 @@ OMARCHY_RIME_DEBUG=1 ./build/omarchy-rime --foreground
 ./scripts/restore-fcitx5.sh
 ```
 
+使用者安裝（`./bin/install`）之後，同樣的腳本會安裝為
+`~/.local/bin/omarchy-rime-takeover` 與 `~/.local/bin/omarchy-rime-restore-fcitx5`，
+腳本會自行找到 `~/.local/bin/omarchy-rime`。
+
 `takeover.sh` 寫入 `~/.config/environment.d/90-omarchy-rime.conf`：
 
 | 變數 | 值 | 原因 |
