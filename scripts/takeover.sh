@@ -8,10 +8,24 @@
 # and back in (or restart the session) to let them take effect.
 set -euo pipefail
 
-BIN="${BIN:-/usr/bin/omarchy-rime}"
+# The daemon of the package lives in /usr/bin, a user install puts it into
+# ~/.local/bin.
+if [[ -z "${BIN:-}" ]]; then
+  if [[ -x /usr/bin/omarchy-rime ]]; then
+    BIN=/usr/bin/omarchy-rime
+  else
+    BIN="$HOME/.local/bin/omarchy-rime"
+  fi
+fi
+
 SERVICE_DIR="${SERVICE_DIR:-$HOME/.config/systemd/user}"
 ENV_DIR="${ENV_DIR:-$HOME/.config/environment.d}"
 XIM_NAME="${XIM_NAME:-omarchy-rime}"
+
+if [[ ! -x "$BIN" ]]; then
+  echo "The daemon $BIN does not exist, build and install it first." >&2
+  exit 1
+fi
 
 echo "==> Stopping fcitx5"
 if systemctl --user is-active --quiet omarchy-fcitx5.service; then
@@ -25,10 +39,11 @@ mkdir -p "$SERVICE_DIR" "$ENV_DIR"
 if [[ -f "$(dirname "$BIN")/../lib/systemd/user/omarchy-rime.service" ]]; then
   install -Dm644 "$(dirname "$BIN")/../lib/systemd/user/omarchy-rime.service" "$SERVICE_DIR/omarchy-rime.service"
 else
-  sed "s#^ExecStart=.*#ExecStart=$BIN#" \
-    "$(dirname "${BASH_SOURCE[0]}")/../pkgbuild/omarchy-rime.service" \
-    > "$SERVICE_DIR/omarchy-rime.service"
+  install -Dm644 "$(dirname "${BASH_SOURCE[0]}")/../pkgbuild/omarchy-rime.service" "$SERVICE_DIR/omarchy-rime.service"
 fi
+
+# The unit has to start the binary that is really installed.
+sed -i "s#^ExecStart=.*#ExecStart=$BIN#" "$SERVICE_DIR/omarchy-rime.service"
 
 systemctl --user daemon-reload
 systemctl --user enable --now omarchy-rime.service
