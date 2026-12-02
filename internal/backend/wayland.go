@@ -1,0 +1,401 @@
+// Package backend implements the input method backends for Wayland and X11.
+package backend
+
+/*
+#cgo pkg-config: wayland-client xkbcommon
+#cgo CFLAGS: -I${SRCDIR}
+#include <stdlib.h>
+#include "wayland_c.h"
+*/
+import "C"
+
+import (
+	"errors"
+	"log"
+	"os"
+	"sync"
+	"unsafe"
+
+	"github.com/omarchy/omarchy-rime-go/internal/rime"
+	"github.com/omarchy/omarchy-rime-go/internal/waybar"
+)
+
+// WaylandBackend implements the Wayland input-method-v2 protocol.
+//
+// The compositor routes the keyboard of a focused text input to the input
+// method.  Keys that Rime consumes update the preedit (or commit text) of
+// the focused client, every other key is replayed through a virtual
+// keyboard so that the client still behaves normally.
+type WaylandBackend struct {
+	engine *rime.Engine
+	waybar *waybar.Writer
+	im     *C.omarchy_rime_im
+
+	stop     chan struct{}
+	stopped  chan struct{}
+	stopOnce sync.Once
+
+	mu          sync.Mutex
+	active      bool
+	havePreedit bool
+	swallowKey  uint32
+	haveSwallow bool
+	schemaName  string
+	unavailable bool
+}
+
+// The protocol callbacks are plain C functions, so the backend instance is
+// kept in a package level variable.  Only one input method can be active
+// per seat anyway.
+var (
+	waylandBackendMu sync.Mutex
+	waylandBackend   *WaylandBackend
+)
+
+// debugLog writes a diagnostic message when OMARCHY_RIME_DEBUG is set.
+func debugLog(format string, args ...any) {
+	if !debugEnabled {
+		return
+	}
+	log.Printf("[wl] "+format, args...)
+}
+
+var debugEnabled = os.Getenv("OMARCHY_RIME_DEBUG") != ""
+
+func setWaylandBackend(b *WaylandBackend) {
+	waylandBackendMu.Lock()
+	defer waylandBackendMu.Unlock()
+	waylandBackend = b
+}
+
+func getWaylandBackend() *WaylandBackend {
+	waylandBackendMu.Lock()
+	defer waylandBackendMu.Unlock()
+	return waylandBackend
+}
+
+// NewWaylandBackend connects to the Wayland display and binds the input
+// method globals.
+func NewWaylandBackend(engine *rime.Engine, wb *waybar.Writer) (*WaylandBackend, error) {
+	if os.Getenv("WAYLAND_DISPLAY") == "" && os.Getenv("WAYLAND_SOCKET") == "" {
+		return nil, errors.New("no Wayland display available")
+	}
+
+	im := C.omarchy_im_connect()
+	if im == nil {
+		return nil, errors.New("failed to connect to the Wayland display")
+	}
+
+	b := &WaylandBackend{
+		engine:  engine,
+		waybar:  wb,
+		im:      im,
+		stop:    make(chan struct{}),
+		stopped: make(chan struct{}),
+	}
+
+	setWaylandBackend(b)
+	return b, nil
+}
+
+// Start runs the Wayland event loop in the background.
+func (b *WaylandBackend) Start() error {
+	go b.loop()
+	log.Println("Wayland backend started (input-method-v2)")
+	return nil
+}
+
+func (b *WaylandBackend) loop() {
+	defer close(b.stopped)
+
+	for {
+		select {
+		case <-b.stop:
+			return
+		default:
+		}
+
+		// Make sure every request reached the compositor.
+		C.omarchy_im_flush(b.im)
+
+		ready := C.omarchy_im_poll(b.im, 100)
+		if ready < 0 {
+			log.Println("Wayland: the connection to the compositor was lost")
+			return
+		}
+		if ready == 0 {
+			continue
+		}
+	}
+}
+
+// Stop tears the Wayland connection down.
+func (b *WaylandBackend) Stop() error {
+	b.stopOnce.Do(func() { close(b.stop) })
+	<-b.stopped
+
+	setWaylandBackend(nil)
+
+	if b.im != nil {
+		C.omarchy_im_disconnect(b.im)
+		b.im = nil
+	}
+	return nil
+}
+
+// SetSchemaName updates the current schema name.
+func (b *WaylandBackend) SetSchemaName(name string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.schemaName = name
+}
+
+// IsActive reports whether a text input currently uses the input method.
+func (b *WaylandBackend) IsActive() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.active
+}
+
+// handleKey processes one key event of the grabbed keyboard.
+func (b *WaylandBackend) handleKey(serial, tm, keycode, state uint32) {
+	pressed := state&1 != 0
+
+	if !pressed {
+		// The release of a key that Rime consumed must not reach the
+		// client, otherwise the client would see an unmatched release.
+		b.mu.Lock()
+		drop := b.haveSwallow && b.swallowKey == keycode
+		if drop {
+			b.haveSwallow = false
+		}
+		b.mu.Unlock()
+
+		if drop {
+			return
+		}
+		C.omarchy_im_forward_key(b.im, C.uint32_t(tm), C.uint32_t(keycode), C.uint32_t(state))
+		return
+	}
+
+	var mask C.uint32_t
+	sym := uint32(C.omarchy_im_keysym(b.im, C.uint32_t(keycode), &mask))
+	if sym == 0 {
+		// No keymap yet, the event cannot be translated.
+		return
+	}
+
+	debugLog("key code=%d sym=0x%x mask=0x%x\n", keycode, sym, uint32(mask))
+
+	if IsModifierKeysym(sym) {
+		C.omarchy_im_forward_key(b.im, C.uint32_t(tm), C.uint32_t(keycode), C.uint32_t(state))
+		return
+	}
+
+	if IsToggleShortcut(sym, uint32(mask)) {
+		b.toggleASCII()
+		b.rememberSwallowed(keycode)
+		return
+	}
+
+	ctx, err := b.engine.ProcessKey(sym, uint32(mask))
+	if err != nil {
+		log.Printf("Wayland: processing the key failed: %v", err)
+		return
+	}
+
+	if ctx == nil {
+		// Rime did not consume the key, hand it over to the client.
+		debugLog("key not consumed, forwarding it\n")
+		b.logEngineState()
+		C.omarchy_im_forward_key(b.im, C.uint32_t(tm), C.uint32_t(keycode), C.uint32_t(state))
+		return
+	}
+
+	debugLog("key consumed, preedit=%q commit=%q\n", ctx.Composition.Preedit, ctx.Commit)
+	b.rememberSwallowed(keycode)
+	b.applyContext(ctx)
+}
+
+// logEngineState writes the state of the Rime session to the log.  It helps
+// to find out why a key was not consumed by the engine.
+func (b *WaylandBackend) logEngineState() {
+	status, err := b.engine.GetStatus()
+	if err != nil {
+		debugLog("the state of the engine is unknown: %v\n", err)
+		return
+	}
+
+	debugLog("engine state: schema=%s ascii=%v disabled=%v composing=%v\n",
+		status.SchemaID, status.IsASCIIMode, status.IsDisabled, status.IsComposing)
+}
+
+// rememberSwallowed remembers that the release of keycode must not be
+// forwarded to the client.
+func (b *WaylandBackend) rememberSwallowed(keycode uint32) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.swallowKey = keycode
+	b.haveSwallow = true
+}
+
+// applyContext sends the preedit and the committed text of the Rime
+// session to the focused client.
+func (b *WaylandBackend) applyContext(ctx *rime.Context) {
+	if ctx == nil {
+		return
+	}
+
+	commit, err := b.engine.TakeCommit()
+	if err == nil && commit != "" {
+		text := C.CString(commit)
+		C.omarchy_im_commit_text(b.im, text)
+		C.free(unsafe.Pointer(text))
+
+		b.mu.Lock()
+		havePreedit := b.havePreedit
+		b.havePreedit = false
+		b.mu.Unlock()
+
+		if havePreedit {
+			empty := C.CString("")
+			C.omarchy_im_set_preedit(b.im, empty, 0, 0)
+			C.free(unsafe.Pointer(empty))
+		}
+		return
+	}
+
+	preedit := ctx.Composition.Preedit
+	if preedit == "" {
+		b.mu.Lock()
+		havePreedit := b.havePreedit
+		b.havePreedit = false
+		b.mu.Unlock()
+
+		if havePreedit {
+			empty := C.CString("")
+			C.omarchy_im_set_preedit(b.im, empty, 0, 0)
+			C.free(unsafe.Pointer(empty))
+		}
+		return
+	}
+
+	cursor := ByteOffset(preedit, ctx.Composition.CursorPos)
+	text := C.CString(preedit)
+	C.omarchy_im_set_preedit(b.im, text, C.int32_t(cursor), C.int32_t(cursor))
+	C.free(unsafe.Pointer(text))
+
+	b.mu.Lock()
+	b.havePreedit = true
+	b.mu.Unlock()
+}
+
+// toggleASCII switches between the Chinese and the ASCII mode.
+func (b *WaylandBackend) toggleASCII() {
+	ascii, err := b.engine.ToggleASCII()
+	if err != nil {
+		log.Printf("Wayland: switching the ASCII mode failed: %v", err)
+		return
+	}
+
+	if ascii {
+		log.Println("Wayland: ASCII mode")
+	} else {
+		log.Println("Wayland: Chinese mode")
+	}
+}
+
+// ---------------------------------------------------------------------
+// Protocol callbacks (called from the C side)
+// ---------------------------------------------------------------------
+
+//export omarchyGoActivate
+func omarchyGoActivate() {
+	b := getWaylandBackend()
+	if b == nil {
+		return
+	}
+
+	b.mu.Lock()
+	b.active = true
+	wasUnavailable := b.unavailable
+	b.unavailable = false
+	b.mu.Unlock()
+
+	if wasUnavailable {
+		log.Println("Wayland: the input method is available again")
+	}
+	log.Println("Wayland: the input method was activated")
+}
+
+//export omarchyGoDeactivate
+func omarchyGoDeactivate() {
+	b := getWaylandBackend()
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	b.active = false
+	havePreedit := b.havePreedit
+	b.havePreedit = false
+	b.mu.Unlock()
+
+	if havePreedit && b.im != nil {
+		empty := C.CString("")
+		C.omarchy_im_set_preedit(b.im, empty, 0, 0)
+		C.free(unsafe.Pointer(empty))
+	}
+	log.Println("Wayland: the input method was deactivated")
+}
+
+//export omarchyGoDone
+func omarchyGoDone() {}
+
+//export omarchyGoUnavailable
+func omarchyGoUnavailable() {
+	b := getWaylandBackend()
+	if b == nil {
+		return
+	}
+
+	b.mu.Lock()
+	b.active = false
+	havePreedit := b.havePreedit
+	b.havePreedit = false
+	wasUnavailable := b.unavailable
+	b.unavailable = true
+	b.mu.Unlock()
+
+	if havePreedit && b.im != nil {
+		empty := C.CString("")
+		C.omarchy_im_set_preedit(b.im, empty, 0, 0)
+		C.free(unsafe.Pointer(empty))
+	}
+
+	// The compositor refuses a second input method, the backend retries
+	// with a growing delay.  Only the change of the state is logged, the
+	// retries would fill the log otherwise.
+	if !wasUnavailable {
+		log.Println("Wayland: the input method became unavailable, retrying")
+	}
+}
+
+//export omarchyGoKey
+func omarchyGoKey(serial, tm, key, state C.uint32_t) {
+	b := getWaylandBackend()
+	if b == nil || b.im == nil {
+		return
+	}
+	b.handleKey(uint32(serial), uint32(tm), uint32(key), uint32(state))
+}
+
+//export omarchyGoModifiers
+func omarchyGoModifiers(depressed, latched, locked, group C.uint32_t) {}
+
+//export omarchyGoError
+func omarchyGoError(message *C.char) {
+	if message == nil {
+		return
+	}
+	log.Printf("Wayland: %s", C.GoString(message))
+}

@@ -1,0 +1,11 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="Main.qml">Main.qml</file>
+        <file alias="Panel.qml">Panel.qml</file>
+        <file alias="Pill.qml">Pill.qml</file>
+        <file alias="KeyHint.qml">KeyHint.qml</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+        <file alias="i18n/zh-TW.json">i18n/zh-TW.json</file>
+        <file alias="i18n/zh-CN.json">i18n/zh-CN.json</file>
+    </qresource>
+</RCC>

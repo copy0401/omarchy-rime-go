@@ -1,0 +1,30 @@
+#!/bin/sh
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+"$ROOT/bin/build"
+"$ROOT/bin/build-go"
+
+# Omarchy machines normally install a package. When the session cannot use
+# sudo without a password, fall back to a user install so the launcher entry
+# still appears (Super + Space) without touching the system.
+if sudo -n true 2>/dev/null; then
+    cd "$ROOT/pkgbuild"
+    exec makepkg -fsi "$@"
+fi
+
+PREFIX="${HOME}/.local"
+install -Dm755 "$ROOT/build/omarchy-rime-go" "$PREFIX/bin/omarchy-rime-go"
+install -Dm755 "$ROOT/build/omarchy-rime" "$PREFIX/bin/omarchy-rime"
+install -Dm644 "$ROOT/pkgbuild/omarchy-rime-go.desktop" "$PREFIX/share/applications/omarchy-rime-go.desktop"
+install -Dm644 "$ROOT/pkgbuild/omarchy-rime-go.svg" "$PREFIX/share/icons/hicolor/scalable/apps/omarchy-rime-go.svg"
+install -Dm644 "$ROOT/LICENSE" "$PREFIX/share/licenses/omarchy-rime-go/LICENSE"
+install -Dm644 "$ROOT/pkgbuild/omarchy-rime.service" "$PREFIX/lib/systemd/user/omarchy-rime.service"
+update-desktop-database "$PREFIX/share/applications" >/dev/null 2>&1 || true
+gtk-update-icon-cache -f -t "$PREFIX/share/icons/hicolor" >/dev/null 2>&1 || true
+
+echo "Installed $PREFIX/bin/omarchy-rime-go"
+echo "Installed $PREFIX/bin/omarchy-rime"
+echo "Launcher entry: $PREFIX/share/applications/omarchy-rime-go.desktop"
+echo
+echo "Run scripts/takeover.sh to replace fcitx5 with the omarchy-rime daemon."

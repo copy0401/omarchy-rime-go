@@ -1,0 +1,335 @@
+// Package backend implements the input method backends for Wayland and X11.
+package backend
+
+/*
+#cgo pkg-config: xcb-imdkit xcb-util xkbcommon-x11
+#cgo CFLAGS: -I${SRCDIR}
+#include <stdlib.h>
+#include "x11_c.h"
+*/
+import "C"
+
+import (
+	"errors"
+	"log"
+	"os"
+	"sync"
+	"unicode/utf8"
+	"unsafe"
+
+	"github.com/omarchy/omarchy-rime-go/internal/rime"
+	"github.com/omarchy/omarchy-rime-go/internal/waybar"
+)
+
+// X11ServerName is the name of the XIM server.  It has to match the
+// XMODIFIERS variable of the clients: XMODIFIERS=@im=omarchy-rime
+const X11ServerName = "omarchy-rime"
+
+// X11Backend implements the XIM protocol for X11 and Xwayland clients.
+//
+// The client sends every key event to the input method server.  Keys that
+// Rime consumes update the preedit (or commit text) of the client, every
+// other key is sent back to the client so that it behaves normally.
+type X11Backend struct {
+	engine *rime.Engine
+	waybar *waybar.Writer
+	x11    *C.omarchy_rime_x11
+
+	stop     chan struct{}
+	stopped  chan struct{}
+	stopOnce sync.Once
+
+	mu          sync.Mutex
+	active      bool
+	havePreedit bool
+	swallowKey  uint32
+	haveSwallow bool
+	schemaName  string
+}
+
+// The protocol callbacks are plain C functions, so the backend instance is
+// kept in a package level variable.  Only one XIM server can own the server
+// name anyway.
+var (
+	x11BackendMu sync.Mutex
+	x11Backend   *X11Backend
+)
+
+func setX11Backend(b *X11Backend) {
+	x11BackendMu.Lock()
+	defer x11BackendMu.Unlock()
+	x11Backend = b
+}
+
+func getX11Backend() *X11Backend {
+	x11BackendMu.Lock()
+	defer x11BackendMu.Unlock()
+	return x11Backend
+}
+
+// NewX11Backend connects to the X server and registers the XIM server.
+func NewX11Backend(engine *rime.Engine, wb *waybar.Writer) (*X11Backend, error) {
+	if os.Getenv("DISPLAY") == "" {
+		return nil, errors.New("no X11 display available")
+	}
+
+	name := C.CString(X11ServerName)
+	defer C.free(unsafe.Pointer(name))
+
+	x11 := C.omarchy_x11_connect(name)
+	if x11 == nil {
+		return nil, errors.New("failed to register the XIM server")
+	}
+
+	b := &X11Backend{
+		engine:  engine,
+		waybar:  wb,
+		x11:     x11,
+		stop:    make(chan struct{}),
+		stopped: make(chan struct{}),
+	}
+
+	setX11Backend(b)
+	return b, nil
+}
+
+// Start runs the X11 event loop in the background.
+func (b *X11Backend) Start() error {
+	go b.loop()
+	log.Printf("X11 backend started (XIM server %q)", X11ServerName)
+	return nil
+}
+
+func (b *X11Backend) loop() {
+	defer close(b.stopped)
+
+	for {
+		select {
+		case <-b.stop:
+			return
+		default:
+		}
+
+		ready := C.omarchy_x11_poll(b.x11, 100)
+		if ready < 0 {
+			log.Println("X11: the connection to the X server was lost")
+			return
+		}
+	}
+}
+
+// Stop tears the X11 connection down.
+func (b *X11Backend) Stop() error {
+	b.stopOnce.Do(func() { close(b.stop) })
+	<-b.stopped
+
+	setX11Backend(nil)
+
+	if b.x11 != nil {
+		C.omarchy_x11_disconnect(b.x11)
+		b.x11 = nil
+	}
+	return nil
+}
+
+// SetSchemaName updates the current schema name.
+func (b *X11Backend) SetSchemaName(name string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.schemaName = name
+}
+
+// IsActive reports whether a client currently uses the input method.
+func (b *X11Backend) IsActive() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.active
+}
+
+// handleKey processes one key event of the XIM client.
+func (b *X11Backend) handleKey(sym, mask, keycode uint32, pressed bool) {
+	if !pressed {
+		// The release of a key that Rime consumed must not reach the
+		// client, otherwise the client would see an unmatched release.
+		b.mu.Lock()
+		drop := b.haveSwallow && b.swallowKey == sym
+		if drop {
+			b.haveSwallow = false
+		}
+		b.mu.Unlock()
+
+		if drop {
+			return
+		}
+		C.omarchy_x11_forward_key(b.x11)
+		return
+	}
+
+	debugLog("X11 key code=%d sym=0x%x mask=0x%x\n", keycode, sym, mask)
+
+	if IsModifierKeysym(sym) {
+		C.omarchy_x11_forward_key(b.x11)
+		return
+	}
+
+	if IsToggleShortcut(sym, mask) {
+		b.toggleASCII()
+		b.rememberSwallowed(sym)
+		return
+	}
+
+	ctx, err := b.engine.ProcessKey(sym, mask)
+	if err != nil {
+		log.Printf("X11: processing the key failed: %v", err)
+		return
+	}
+
+	if ctx == nil {
+		// Rime did not consume the key, hand it over to the client.
+		debugLog("X11 key not consumed, forwarding it\n")
+		C.omarchy_x11_forward_key(b.x11)
+		return
+	}
+
+	debugLog("X11 key consumed, preedit=%q commit=%q\n", ctx.Composition.Preedit, ctx.Commit)
+	b.rememberSwallowed(sym)
+	b.applyContext(ctx)
+}
+
+// rememberSwallowed remembers that the release of the key must not be
+// forwarded to the client.
+func (b *X11Backend) rememberSwallowed(sym uint32) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.swallowKey = sym
+	b.haveSwallow = true
+}
+
+// applyContext sends the preedit and the committed text of the Rime
+// session to the focused client.
+func (b *X11Backend) applyContext(ctx *rime.Context) {
+	if ctx == nil {
+		return
+	}
+
+	commit, err := b.engine.TakeCommit()
+	if err == nil && commit != "" {
+		text := C.CString(commit)
+		C.omarchy_x11_commit(b.x11, text)
+		C.free(unsafe.Pointer(text))
+
+		b.mu.Lock()
+		havePreedit := b.havePreedit
+		b.havePreedit = false
+		b.mu.Unlock()
+
+		if havePreedit {
+			empty := C.CString("")
+			C.omarchy_x11_set_preedit(b.x11, empty, 0)
+			C.free(unsafe.Pointer(empty))
+		}
+		return
+	}
+
+	preedit := ctx.Composition.Preedit
+	if preedit == "" {
+		b.mu.Lock()
+		havePreedit := b.havePreedit
+		b.havePreedit = false
+		b.mu.Unlock()
+
+		if havePreedit {
+			empty := C.CString("")
+			C.omarchy_x11_set_preedit(b.x11, empty, 0)
+			C.free(unsafe.Pointer(empty))
+		}
+		return
+	}
+
+	text := C.CString(preedit)
+	C.omarchy_x11_set_preedit(b.x11, text, C.uint32_t(characterOffset(preedit, ctx.Composition.CursorPos)))
+	C.free(unsafe.Pointer(text))
+
+	b.mu.Lock()
+	b.havePreedit = true
+	b.mu.Unlock()
+}
+
+// characterOffset converts a byte offset in a UTF-8 string into the number
+// of characters before it.  The XIM protocol counts the position of the
+// cursor in characters, Rime counts it in bytes.
+func characterOffset(text string, byteOffset int) int {
+	if byteOffset <= 0 {
+		return 0
+	}
+	if byteOffset > len(text) {
+		byteOffset = len(text)
+	}
+
+	count := 0
+	for i := 0; i < byteOffset; {
+		_, size := utf8.DecodeRuneInString(text[i:])
+		if size == 0 {
+			break
+		}
+		i += size
+		count++
+	}
+	return count
+}
+
+// toggleASCII switches between the Chinese and the ASCII mode.
+func (b *X11Backend) toggleASCII() {
+	ascii, err := b.engine.ToggleASCII()
+	if err != nil {
+		log.Printf("X11: switching the ASCII mode failed: %v", err)
+		return
+	}
+
+	if ascii {
+		log.Println("X11: ASCII mode")
+	} else {
+		log.Println("X11: Chinese mode")
+	}
+}
+
+// ---------------------------------------------------------------------
+// Protocol callbacks (called from the C side)
+// ---------------------------------------------------------------------
+
+//export omarchyGoX11Key
+func omarchyGoX11Key(keysym, mask, keycode C.uint32_t, pressed C.int) {
+	b := getX11Backend()
+	if b == nil || b.x11 == nil {
+		return
+	}
+	b.handleKey(uint32(keysym), uint32(mask), uint32(keycode), pressed != 0)
+}
+
+//export omarchyGoX11Focus
+func omarchyGoX11Focus(focused C.int) {
+	b := getX11Backend()
+	if b == nil {
+		return
+	}
+
+	b.mu.Lock()
+	b.active = focused != 0
+	havePreedit := b.havePreedit
+	if focused == 0 {
+		b.havePreedit = false
+	}
+	b.mu.Unlock()
+
+	if focused == 0 && havePreedit && b.x11 != nil {
+		empty := C.CString("")
+		C.omarchy_x11_set_preedit(b.x11, empty, 0)
+		C.free(unsafe.Pointer(empty))
+	}
+
+	if focused != 0 {
+		log.Println("X11: the input method was activated")
+	} else {
+		log.Println("X11: the input method was deactivated")
+	}
+}

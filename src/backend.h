@@ -1,0 +1,129 @@
+#pragma once
+
+#include <QFutureWatcher>
+#include <QObject>
+#include <QTimer>
+#include <QVariantList>
+
+#include "rimeengine.h"
+#include "sessioninfo.h"
+#include "textbuffer.h"
+#include "waybar.h"
+
+// The window's one job: drive a live Rime session, expose its composition and
+// menu to QML, and publish the same state in the shape Waybar will consume.
+class Backend : public QObject {
+    Q_OBJECT
+
+    Q_PROPERTY(bool ready READ ready NOTIFY stateChanged)
+    Q_PROPERTY(QString engineVersion READ engineVersion NOTIFY stateChanged)
+    Q_PROPERTY(QString engineError READ engineError NOTIFY stateChanged)
+    Q_PROPERTY(QString userDataDir READ userDataDir NOTIFY stateChanged)
+    Q_PROPERTY(QVariantList schemas READ schemas NOTIFY stateChanged)
+    Q_PROPERTY(QString currentSchemaId READ currentSchemaId NOTIFY stateChanged)
+    Q_PROPERTY(QString schemaName READ schemaName NOTIFY stateChanged)
+    Q_PROPERTY(QString preedit READ preedit NOTIFY stateChanged)
+    Q_PROPERTY(int caretPos READ caretPos NOTIFY stateChanged)
+    Q_PROPERTY(bool composing READ composing NOTIFY stateChanged)
+    Q_PROPERTY(QVariantList candidates READ candidates NOTIFY stateChanged)
+    Q_PROPERTY(int highlightedCandidate READ highlightedCandidate NOTIFY stateChanged)
+    Q_PROPERTY(bool asciiMode READ asciiMode NOTIFY stateChanged)
+    Q_PROPERTY(bool fullShape READ fullShape NOTIFY stateChanged)
+    Q_PROPERTY(bool simplified READ simplified NOTIFY stateChanged)
+    Q_PROPERTY(QString committedText READ committedText NOTIFY stateChanged)
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY stateChanged)
+    Q_PROPERTY(bool canRedo READ canRedo NOTIFY stateChanged)
+    Q_PROPERTY(bool waybarEnabled READ waybarEnabled NOTIFY stateChanged)
+    Q_PROPERTY(QString waybarJson READ waybarJson NOTIFY stateChanged)
+    Q_PROPERTY(QString waybarPath READ waybarPath NOTIFY stateChanged)
+    Q_PROPERTY(bool waybarRunning READ waybarRunning NOTIFY stateChanged)
+    Q_PROPERTY(QString sessionLabel READ sessionLabel NOTIFY stateChanged)
+    Q_PROPERTY(QString sessionBackend READ sessionBackend NOTIFY stateChanged)
+    Q_PROPERTY(QString desktopName READ desktopName NOTIFY stateChanged)
+    Q_PROPERTY(bool fcitxRunning READ fcitxRunning NOTIFY stateChanged)
+    Q_PROPERTY(bool daemonRunning READ daemonRunning NOTIFY stateChanged)
+    Q_PROPERTY(bool deploying READ deploying NOTIFY stateChanged)
+
+public:
+    explicit Backend(QObject *parent = nullptr);
+    ~Backend() override;
+
+    bool ready() const { return m_engine.ready(); }
+    QString engineVersion() const { return m_engine.version(); }
+    QString engineError() const { return m_engineError; }
+    QString userDataDir() const { return m_engine.userDataDir(); }
+    QVariantList schemas() const { return m_engine.schemas(); }
+    QString currentSchemaId() const { return m_currentSchemaId; }
+    QString schemaName() const { return m_schemaName; }
+    QString preedit() const { return m_preedit; }
+    int caretPos() const { return m_caretPos; }
+    bool composing() const { return m_composing; }
+    QVariantList candidates() const { return m_candidates; }
+    int highlightedCandidate() const { return m_highlighted; }
+    bool asciiMode() const { return m_asciiMode; }
+    bool fullShape() const { return m_fullShape; }
+    bool simplified() const { return m_simplified; }
+    QString committedText() const { return m_text.text(); }
+    bool canUndo() const { return m_text.canUndo(); }
+    bool canRedo() const { return m_text.canRedo(); }
+    bool waybarEnabled() const { return m_waybarEnabled; }
+    QString waybarJson() const { return m_waybarJson; }
+    QString waybarPath() const { return Waybar::defaultPath(); }
+    bool waybarRunning() const { return m_waybarRunning; }
+    QString sessionLabel() const { return m_session.label(); }
+    QString sessionBackend() const { return m_session.backend; }
+    QString desktopName() const { return m_session.desktop; }
+    bool fcitxRunning() const { return m_fcitxRunning; }
+    bool daemonRunning() const { return m_daemonRunning; }
+    bool deploying() const { return m_deploying; }
+
+    Q_INVOKABLE void pressKey(int qtKey, const QString &text, int modifiers);
+    Q_INVOKABLE void selectCandidate(int index);
+    Q_INVOKABLE void previousPage();
+    Q_INVOKABLE void nextPage();
+    Q_INVOKABLE void setAsciiMode(bool ascii);
+    Q_INVOKABLE void selectSchema(const QString &id);
+    Q_INVOKABLE void setWaybarEnabled(bool enabled);
+    Q_INVOKABLE void copyWaybar();
+    Q_INVOKABLE void copyText();
+    Q_INVOKABLE void openUserDataDir();
+    Q_INVOKABLE void clearText();
+    Q_INVOKABLE void undo();
+    Q_INVOKABLE void redo();
+    Q_INVOKABLE void redeploy();
+    Q_INVOKABLE void refreshSession();
+
+signals:
+    void stateChanged();
+    void copied();
+
+private:
+    void refresh();
+    void drainCommits();
+    void publishWaybar();
+    void refreshSessionState();
+
+    RimeEngine m_engine;
+    TextBuffer m_text;
+    QString m_engineError;
+    QString m_preedit;
+    int m_caretPos = 0;
+    bool m_composing = false;
+    QVariantList m_candidates;
+    int m_highlighted = 0;
+    bool m_asciiMode = false;
+    bool m_fullShape = false;
+    bool m_simplified = false;
+    QString m_currentSchemaId;
+    QString m_schemaName;
+    bool m_waybarEnabled = false;
+    QString m_waybarJson;
+    bool m_waybarRunning = false;
+    SessionInfo m_session;
+    bool m_fcitxRunning = false;
+    bool m_daemonRunning = false;
+    bool m_deploying = false;
+    QFutureWatcher<void> m_deployWatcher;
+    QTimer m_waybarNotify;
+    QTimer m_sessionTimer;
+};

@@ -1,0 +1,52 @@
+---
+
+### `SKILL.md`
+
+```markdown
+---
+name: omarchy-rime-go
+description: 協助開發、除錯與維護以 Go + librime 實作、支援 Wayland 與 X11 並整合 Omarchy Waybar 候選字顯示的輸入法專案。當使用者要修改 Go Rime 引擎封裝、Wayland/X11 輸入後端、按鍵映射、記憶體管理或 Waybar 狀態推送時使用。
+---
+
+# Omarchy Rime (Go) 開發與維護規範
+
+## 專案定位與核心原則
+
+本專案目標是以 **Go** 建立一個輕量、可維護的 Rime 輸入法守護程式，替代 `fcitx5`，同時支援 **Wayland** 與 **X11**，並將組字區與候選字推送至 **Omarchy（Hyprland + Waybar）**。
+
+修改或新增程式碼時，請遵守以下原則：
+
+1. **分層解耦**：
+   - `internal/rime` 只負責 `librime` 狀態與按鍵轉換，不直接耦合 Wayland、X11 或 Waybar 細節。
+   - `internal/backend` 負責協定事件收發與文字上屏／組字更新。
+   - `internal/waybar` 負責將組字區與候選字格式化為 Waybar `custom` 模組可用的 JSON。
+2. **cgo 生命週期與記憶體安全**：
+   - 凡透過 `C.CString` 配置的字串，使用完畢後必須 `defer C.free(unsafe.Pointer(...))`。
+   - 呼叫 `RimeGetCommit` 或 `RimeGetContext` 後，必須確保呼叫 `RimeFreeCommit` 或 `RimeFreeContext`。
+   - 避免在 `cgo` 回呼中直接操作複雜的 Go 介面或長期持有 C 指標。
+3. **單一序列化工作者（Single-Writer / Event Loop）**：
+   - 將 `librime` 會話操作序列化於單一 goroutine（透過 channel 傳遞按鍵與狀態查詢），降低 `librime` 內部狀態與 C 結構體的併發風險。
+
+## 常見開發工作流程
+
+### 1. 調整按鍵處理或候選字輸出
+1. 確認按鍵 keysym 與修飾鍵（Shift、Ctrl、Alt、Release 旗標）如何映射到 `librime` 的 `process_key` 參數。
+2. 取得 `commit`、`preedit` 與 `candidates`（含 `highlighted_candidate_index`）。
+3. 更新 Waybar 狀態 JSON（建議僅在有組字或候選字時顯示候選字列，避免狀態列擁擠），並視需要發送 `SIGRTMIN+N` 觸發 Waybar 更新。
+
+### 2. 調整 Wayland 後端
+- 檢查 `zwp_input_method_v2` 的 `activate` / `deactivate` / `done` 序號（`serial`）同步邏輯。
+- 確認未被 Rime 攔截的按鍵（如方向鍵、功能鍵或英數直出鍵）能正確透過虛擬鍵盤或原事件路徑送出，避免吞鍵。
+
+### 3. 調整 X11 後端
+- 確認 `XMODIFIERS` 名稱與 XIM 服務名稱一致。
+- 檢查 X11 / Xwayland 視窗在組字與上屏時的編碼轉換（UTF-8 與 Compound Text / 字串送出）是否正確。
+
+## 除錯與驗證清單
+
+- 編譯檢查：`go vet ./... && go build ./...`
+- 執行期檢查：
+  - 確認 `fcitx5` 已停止且未搶占輸入焦點。
+  - 測試中英切換、組字預覽（`preedit`）、候選字選字與上屏（`commit`）。
+  - 測試 Waybar `custom/rime` 輸出格式是否為合法 JSON（`text`、`alt`、`tooltip`、`class`）。
+  - 長時間連續打字後觀察記憶體占用是否穩定無洩漏。

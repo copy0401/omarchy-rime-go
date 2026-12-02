@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Build the Go input method daemon.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+if ! command -v go >/dev/null 2>&1; then
+  if command -v mise >/dev/null 2>&1; then
+    eval "$(mise activate bash)"
+  fi
+fi
+
+if ! command -v go >/dev/null 2>&1; then
+  echo "go is not installed (install it with 'mise use -g go@latest')" >&2
+  exit 1
+fi
+
+mkdir -p build
+go build -o build/omarchy-rime ./cmd/omarchy-rime
+echo "Built $ROOT/build/omarchy-rime"

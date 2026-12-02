@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Rime Input Console
+Name[zh_TW]=Rime 輸入法主控台
+Name[zh_CN]=Rime 输入法控制台
+Comment=Compose with the Rime engine on Wayland and X11
+Comment[zh_TW]=在 Wayland 與 X11 上使用 Rime 引擎組字
+Comment[zh_CN]=在 Wayland 与 X11 上使用 Rime 引擎组字
+Exec=omarchy-rime-go %f
+Icon=omarchy-rime-go
+Terminal=false
+Categories=Utility;
+Keywords=rime;input;ime;chinese;pinyin;bopomofo;cangjie;
+Keywords[zh_TW]=rime;輸入法;中文;拼音;注音;倉頡;
+Keywords[zh_CN]=rime;输入法;中文;拼音;注音;仓颉;
+StartupWMClass=omarchy-rime-go

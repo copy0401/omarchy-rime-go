@@ -1,0 +1,11 @@
+// Add this module to ~/.config/waybar/config.jsonc.
+// The app writes /dev/shm/omarchy-rime-go-bar.json and signals the bar with
+// SIGRTMIN+8 whenever the composition changes.
+"custom/rime": {
+  "exec": "cat /dev/shm/omarchy-rime-go-bar.json",
+  "signal": 8,
+  "return-type": "json",
+  "format": "{text}",
+  "tooltip": true,
+  "on-click": "omarchy-rime-go"
+}

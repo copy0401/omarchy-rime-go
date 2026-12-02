@@ -1,0 +1,29 @@
+pkgname=omarchy-rime-go
+pkgver=0.2.0
+pkgrel=1
+pkgdesc='Rime input method for the Omarchy desktop, built on librime'
+arch=('x86_64' 'aarch64')
+license=('MIT')
+depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'librime' 'librime-data' 'wayland'
+         'libxcb' 'libxkbcommon' 'xcb-imdkit' 'xcb-util' 'xkeyboard-config')
+makedepends=('gcc' 'make' 'go' 'wayland-protocols')
+source=()
+sha256sums=()
+
+build() {
+  cd "$startdir/.."
+  ./bin/build
+  ./bin/build-go
+}
+
+package() {
+  cd "$startdir/.."
+  install -Dm755 build/omarchy-rime-go "$pkgdir/usr/bin/omarchy-rime-go"
+  install -Dm755 build/omarchy-rime "$pkgdir/usr/bin/omarchy-rime"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "$startdir/omarchy-rime-go.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/omarchy-rime-go.svg"
+  install -Dm644 "$startdir/omarchy-rime-go.desktop" "$pkgdir/usr/share/applications/omarchy-rime-go.desktop"
+  install -Dm644 "$startdir/omarchy-rime.service" "$pkgdir/usr/lib/systemd/user/omarchy-rime.service"
+  install -Dm755 "$startdir/../scripts/takeover.sh" "$pkgdir/usr/bin/omarchy-rime-takeover"
+  install -Dm755 "$startdir/../scripts/restore-fcitx5.sh" "$pkgdir/usr/bin/omarchy-rime-restore-fcitx5"
+}

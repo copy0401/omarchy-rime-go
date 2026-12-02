@@ -1,0 +1,117 @@
+# AGENTS.md — omarchy-rime-go
+
+## 專案結構
+
+本倉庫包含兩個專案：
+
+1. **Qt 6 / QML 主控台應用**（原有） - `src/`, `tests/`, `build/omarchy-rime-go`
+   - 內嵌 `librime` 的測試台與主控台
+   - 已完成功能：組字、候選字、方案切換、Waybar 整合、主題/語言跟隨
+
+2. **Go 輸入法守護程式**（新增） - `cmd/omarchy-rime/`, `internal/`
+   - 目標：取代 `fcitx5`，支援 Wayland + X11 全域輸入
+   - 架構遵循 `SKILLS.md`：`internal/rime`, `internal/backend`, `internal/waybar`
+   - 狀態：Wayland `input-method-v2` 與 X11 XIM 兩個後端都已實作並實測通過
+
+## 開發與測試指令
+
+### Qt 主控台
+- 建置：`./bin/build`
+- 單元測試：`./bin/test`
+- 安裝：`./bin/install`
+
+### Go 守護程式
+- 建置：`./bin/build-go`（或 `go build -o build/omarchy-rime ./cmd/omarchy-rime`）
+- 測試：`./bin/test-go`（或 `go vet ./... && go test ./...`）
+- 執行（前景）：`./build/omarchy-rime --foreground`
+- 執行（守護程式）：`./build/omarchy-rime`
+- 參數：
+  - `--version` 顯示版本
+  - `--shared-dir` Rime 共用資料目錄（預設 `/usr/share/rime-data`）
+  - `--user-dir` Rime 使用者資料目錄（預設 `~/.local/share/omarchy-rime/rime`）
+  - `--waybar-path` Waybar 狀態檔路徑（預設 `/dev/shm/omarchy-rime-go-bar.json`）
+  - `--wayland` / `--x11` 啟用或停用個別後端
+  - `--foreground` 前景執行（預設為守護程式模式）
+- 診斷：`OMARCHY_RIME_DEBUG=1` 會印出按鍵、組字與 XIM 訊息
+
+## 架構總覽
+
+```
+omarchy-rime-go/
+├── cmd/omarchy-rime/          # Go 守護程式入口
+│   └── main.go
+├── internal/
+│   ├── rime/                  # librime cgo 封裝
+│   │   └── engine.go
+│   ├── backend/               # 輸入法後端
+│   │   ├── backend.go         # 介面定義
+│   │   ├── keys.go            # 共用 keysym / 修飾鍵工具
+│   │   ├── wayland.go         # Wayland input-method-v2
+│   │   ├── wayland_c.{c,h}    # Wayland 協定實作（鍵盤抓取、preedit、上屏）
+│   │   ├── x11.go             # X11 XIM（Go 側）
+│   │   ├── x11_c.{c,h}        # XIM 伺服器（xcb-imdkit、xkbcommon-x11）
+│   │   └── protocol/          # Wayland 協定 XML 與產生器
+│   ├── lock/                  # 單一實例鎖（flock）
+│   └── waybar/                # Waybar 狀態輸出
+│       └── state.go
+├── src/                       # Qt 主控台原始碼
+├── tests/                     # Qt 單元測試
+└── configs/waybar-rime.jsonc  # Waybar 設定範例
+```
+
+## Wayland / X11 後端的重要約定
+
+1. **只在啟用時抓鍵盤**：`zwp_input_method_keyboard_grab_v2` 於 `activate`（`done` 事件後）建立、
+   於 `deactivate` 釋放。若無條件抓取，Hyprland 會把全部按鍵送給 Wayland 輸入法，
+   XWayland 視窗就收不到按鍵，XIM 也就沒有事件可處理。
+   這與 fcitx5 的實作相同（`pendingActivate_` / `pendingDeactivate_` 在 `done` 時套用）。
+2. **XIM 需要回饋陣列**：GTK3 的 `im-xim` 模組會直接讀取 `XIMText->feedback[i]`，
+   若伺服器送「no feedback」狀態會讓客戶端當掉。送 preedit 時必須附上每個字元一筆的
+   feedback 陣列（`XCB_XIM_UNDERLINE`）。
+3. **游標位置單位不同**：Wayland 的 `set_preedit_string` 用位元組位移，XIM 的 caret 用字元數；
+   Rime 的 `cursor_pos` 是位元組位移，X11 後端需自行換算。
+4. **修飾鍵遮罩**：X11 的 `Mod2`（NumLock）只是切換鍵盤配置，送給 Rime 會破壞按鍵比對，
+   `rime_mask()` 只回報 Shift / Lock / Ctrl / Alt / Super。
+5. **ASCII 模式共用**：兩個後端共用同一個 Rime session，切換狀態一律從引擎讀取
+   （`Engine.ToggleASCII()`），不要各自快取。
+6. **librime 同步會摧毀 session**：`RimeSyncUserData()` 內部會呼叫 `CleanupAllSessions()`，
+   所有 session 都會失效（之後 `RimeProcessKey` / `RimeGetStatus` 一律回傳 false）。
+   因此 `Engine.SyncUserData()` 必須在同步後重建 session，並還原方案與 ASCII 模式；
+   `Engine.ProcessKey()` 也會用 `ensureSession()` 檢查 session 是否還在。
+7. **單一實例鎖**：`librime` 對使用者詞典加鎖，兩個程序共用同一個使用者資料目錄會互撞。
+   `internal/lock` 以 `flock` 對 `$XDG_RUNTIME_DIR/omarchy-rime-$UID.lock` 加鎖，
+   第二個實例會直接結束並印出訊息。
+8. **環境變數**：`scripts/takeover.sh` 只寫 `XMODIFIERS=@im=omarchy-rime` 並清掉
+   `QT_IM_MODULE` / `SDL_IM_MODULE`。**不可**設定 `GTK_IM_MODULE=xim`：
+   GTK3 在 Wayland 上會因此強行載入 XIM 模組而失去輸入法（`Loading IM context type 'xim' failed`）。
+   GTK3 會自行在 X11 選 XIM、在 Wayland 選 text-input-v3。
+9. **Qt6 在 X11 上不使用 XIM**：Qt6 的 X11 平台插件不會把按鍵送給 XIM 伺服器，
+   與 fcitx5 的行為相同（實測 `QT_IM_MODULE=xim` 時按鍵仍直接進入欄位）。
+
+## 給 Agent 的工作規範
+
+1. **先寫可測邏輯**：`internal/rime` 的 cgo 封裝、`internal/waybar` 的 JSON 序列化都要有測試覆蓋。
+2. **小步迭代**：每次變更控制在單一模組，完成後跑 `go build` 和測試。
+3. **cgo 生命週期**：`RimeApi` 的 context、status、commit 取得後必須配對 `free_*`；`RIME_STRUCT_INIT` 不可省略。
+4. **librime 初始化順序**：
+   - `api_initialize` → `api_setup` → `api_start_maintenance(full_check=true)` → 等待 `is_maintenance_mode` 為 false → `api_join_maintenance_thread`
+   - 這樣才能正確載入 schema list
+5. **單一序列化工作者**：`Engine` 內部用 `sync.Mutex` 序列化所有 `librime` 操作，降低併發風險。
+6. **回報重點**：修改完成時，簡述更動檔案、`go build` 結果、以及仍需在實際 Wayland/X11/Waybar 環境人工實測的項目。
+
+## 手動驗證清單
+
+- [x] `go build -o build/omarchy-rime ./cmd/omarchy-rime` 成功
+- [x] `go vet ./... && go test ./...` 全部通過
+- [x] `./build/omarchy-rime --foreground` 能列出 8 個 schema
+- [x] Waybar 狀態檔 `/dev/shm/omarchy-rime-go-bar.json` 產生合法 JSON
+- [x] Wayland 環境下輸入法可被啟用／停用，按鍵會被攔截並轉發未消耗的按鍵
+- [x] Wayland 環境下輸入 `nihao` + 空白可上屏「你好」，`Ctrl+Space` 可切換 ASCII 模式
+- [x] X11 環境下 XIM 伺服器註冊成功，GTK3 客戶端可顯示 preedit 並上屏「你好」
+- [x] X11 環境下 `Ctrl+Space` 可切換 ASCII 模式，未消耗的按鍵會轉發給客戶端
+- [x] `scripts/takeover.sh` 可停用 `fcitx5`、啟用 `omarchy-rime.service` 並寫入 environment.d；
+      fcitx5 停止後守護程式會自動取得 Wayland 的輸入法席位
+- [x] 只有 `XMODIFIERS` 時 GTK3（X11）會自動選用 XIM，GTK3（Wayland）會自動選用 text-input-v3
+- [x] 第二個守護程式實例會因為單一實例鎖而結束，不會與 librime 搶使用者詞典
+- [x] 週期性同步使用者資料後仍可正常輸入（librime 同步會摧毀 session）
+- [ ] Waybar 模組在取代 `fcitx5` 後仍顯示正確狀態（需重新登入讓環境變數生效）

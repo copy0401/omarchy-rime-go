@@ -1,0 +1,698 @@
+// Package rime provides a cgo wrapper around librime for the omarchy-rime input method.
+package rime
+
+/*
+#cgo pkg-config: rime
+#include <rime_api.h>
+#include <stdlib.h>
+#include <string.h>
+
+// Helper to get a string from a RimeChar* (null-terminated UTF-8)
+static char* rime_strdup(const char* s) {
+    if (!s) return NULL;
+    return strdup(s);
+}
+
+static void rime_free_str(char* s) {
+    if (s) free(s);
+}
+
+// RIME_STRUCT_INIT wrapper functions for structs that have data_size member
+static void rime_struct_init_context(RimeContext* ctx) {
+    RIME_STRUCT_INIT(RimeContext, *ctx);
+}
+
+static void rime_struct_init_status(RimeStatus* status) {
+    RIME_STRUCT_INIT(RimeStatus, *status);
+}
+
+static void rime_struct_init_traits(RimeTraits* traits) {
+    RIME_STRUCT_INIT(RimeTraits, *traits);
+}
+
+static void rime_struct_init_commit(RimeCommit* commit) {
+    RIME_STRUCT_INIT(RimeCommit, *commit);
+}
+
+// Note: RimeSchemaList does NOT have data_size member, so no RIME_STRUCT_INIT needed
+// Note: process_key takes (session_id, keycode, mask) - no RimeKeyEvent struct
+
+// Wrapper functions to call API function pointers
+static void api_initialize(RimeApi* api, RimeTraits* traits) {
+    if (api && api->initialize) api->initialize(traits);
+}
+
+static void api_setup(RimeApi* api, RimeTraits* traits) {
+    if (api && api->setup) api->setup(traits);
+}
+
+static RimeSessionId api_create_session(RimeApi* api) {
+    if (api && api->create_session) return api->create_session();
+    return 0;
+}
+
+static Bool api_process_key(RimeApi* api, RimeSessionId session_id, int keycode, int mask) {
+    if (api && api->process_key) return api->process_key(session_id, keycode, mask);
+    return False;
+}
+
+static Bool api_commit_composition(RimeApi* api, RimeSessionId session_id) {
+    if (api && api->commit_composition) return api->commit_composition(session_id);
+    return False;
+}
+
+static void api_clear_composition(RimeApi* api, RimeSessionId session_id) {
+    if (api && api->clear_composition) api->clear_composition(session_id);
+}
+
+static Bool api_get_context(RimeApi* api, RimeSessionId session_id, RimeContext* context) {
+    if (api && api->get_context) return api->get_context(session_id, context);
+    return False;
+}
+
+static void api_free_context(RimeApi* api, RimeContext* context) {
+    if (api && api->free_context) api->free_context(context);
+}
+
+static Bool api_get_status(RimeApi* api, RimeSessionId session_id, RimeStatus* status) {
+    if (api && api->get_status) return api->get_status(session_id, status);
+    return False;
+}
+
+static void api_free_status(RimeApi* api, RimeStatus* status) {
+    if (api && api->free_status) api->free_status(status);
+}
+
+static Bool api_find_session(RimeApi* api, RimeSessionId session_id) {
+    if (api && api->find_session) return api->find_session(session_id);
+    return False;
+}
+
+static Bool api_get_schema_list(RimeApi* api, RimeSchemaList* schema_list) {
+    if (api && api->get_schema_list) return api->get_schema_list(schema_list);
+    return False;
+}
+
+static void api_free_schema_list(RimeApi* api, RimeSchemaList* schema_list) {
+    if (api && api->free_schema_list) api->free_schema_list(schema_list);
+}
+
+static Bool api_select_schema(RimeApi* api, RimeSessionId session_id, const char* schema_id) {
+    if (api && api->select_schema) return api->select_schema(session_id, schema_id);
+    return False;
+}
+
+static void api_set_option(RimeApi* api, RimeSessionId session_id, const char* option, Bool value) {
+    if (api && api->set_option) api->set_option(session_id, option, value);
+}
+
+static Bool api_deploy(RimeApi* api) {
+    if (api && api->deploy) return api->deploy();
+    return False;
+}
+
+static void api_sync_user_data(RimeApi* api) {
+    if (api && api->sync_user_data) api->sync_user_data();
+}
+
+static Bool api_start_maintenance(RimeApi* api, Bool full_check) {
+    if (api && api->start_maintenance) return api->start_maintenance(full_check);
+    return False;
+}
+
+static Bool api_is_maintenance_mode(RimeApi* api) {
+    if (api && api->is_maintenance_mode) return api->is_maintenance_mode();
+    return False;
+}
+
+static void api_join_maintenance_thread(RimeApi* api) {
+    if (api && api->join_maintenance_thread) api->join_maintenance_thread();
+}
+
+static Bool api_get_commit(RimeApi* api, RimeSessionId session_id, RimeCommit* commit) {
+    if (api && api->get_commit) return api->get_commit(session_id, commit);
+    return False;
+}
+
+static void api_free_commit(RimeApi* api, RimeCommit* commit) {
+    if (api && api->free_commit) api->free_commit(commit);
+}
+
+static void api_finalize(RimeApi* api) {
+    if (api && api->finalize) api->finalize();
+}
+*/
+import "C"
+import (
+	"errors"
+	"fmt"
+	"runtime"
+	"sync"
+	"unsafe"
+)
+
+// Engine wraps the librime API and manages a single Rime session.
+type Engine struct {
+	api         *C.RimeApi
+	sessionID   C.RimeSessionId
+	sharedDir   string
+	userDir     string
+	initialized bool
+	mu          sync.Mutex
+
+	// The settings of the session.  They are restored when the session has
+	// to be created again, librime destroys all sessions when the user
+	// data is synced.
+	schemaID  string
+	asciiMode bool
+}
+
+// Config holds the paths needed to initialize the engine.
+type Config struct {
+	SharedDir string // e.g. /usr/share/rime-data
+	UserDir   string // e.g. ~/.local/share/omarchy-rime/rime
+}
+
+// Schema represents a Rime input schema.
+type Schema struct {
+	SchemaID   string
+	Name       string
+	SchemaFile string
+}
+
+// Context represents the current composition state.
+type Context struct {
+	Composition Composition
+	Menu        Menu
+	Commit      string
+	CommitLen   int
+}
+
+// Composition holds the preedit text and cursor position.
+type Composition struct {
+	Preedit   string
+	CursorPos int
+	SelStart  int
+	SelEnd    int
+}
+
+// Menu holds the candidate list.
+type Menu struct {
+	Candidates   []Candidate
+	Highlighted  int
+	PageSize     int
+	PageNo       int
+	IsLastPage   bool
+	SelectLabels []string
+}
+
+// Candidate represents a single candidate entry.
+type Candidate struct {
+	Text     string
+	Comment  string
+	Selected bool
+}
+
+// SessionStatus holds the current session status flags.
+type SessionStatus struct {
+	SchemaID      string
+	SchemaName    string
+	IsDisabled    bool
+	IsComposing   bool
+	IsASCIIMode   bool
+	IsFullShape   bool
+	IsSimplified  bool
+	IsTraditional bool
+	IsASCIIPunct  bool
+}
+
+// NewEngine creates a new Rime engine instance.
+func NewEngine(cfg Config) (*Engine, error) {
+	e := &Engine{
+		sharedDir: cfg.SharedDir,
+		userDir:   cfg.UserDir,
+	}
+
+	// Get the Rime API pointer
+	e.api = C.rime_get_api()
+	if e.api == nil {
+		return nil, errors.New("librime not available: rime_get_api returned nil")
+	}
+
+	// Initialize the Rime environment
+	sharedDirC := C.CString(e.sharedDir)
+	defer C.free(unsafe.Pointer(sharedDirC))
+
+	userDirC := C.CString(e.userDir)
+	defer C.free(unsafe.Pointer(userDirC))
+
+	// Create a traits struct with default values
+	var traits C.RimeTraits
+	C.rime_struct_init_traits(&traits)
+
+	// Set the data directories in traits
+	traits.shared_data_dir = sharedDirC
+	traits.user_data_dir = userDirC
+	traits.app_name = C.CString("omarchy-rime")
+	defer C.free(unsafe.Pointer(traits.app_name))
+
+	// Initialize the library first
+	C.api_initialize(e.api, &traits)
+
+	// Then setup with traits
+	C.api_setup(e.api, &traits)
+
+	// Start maintenance to load schemas and build data
+	C.api_start_maintenance(e.api, C.Bool(1))
+
+	// Wait for maintenance to complete
+	for C.api_is_maintenance_mode(e.api) != 0 {
+		runtime.Gosched()
+	}
+	C.api_join_maintenance_thread(e.api)
+
+	e.initialized = true
+	runtime.SetFinalizer(e, (*Engine).Close)
+
+	return e, nil
+}
+
+// CreateSession creates a new Rime session.
+func (e *Engine) CreateSession() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	return e.createSession()
+}
+
+// createSession creates a new session and restores its settings (the lock
+// must be held).
+func (e *Engine) createSession() error {
+	if !e.initialized {
+		return errors.New("engine not initialized")
+	}
+
+	sessionID := C.api_create_session(e.api)
+	if sessionID == 0 {
+		return errors.New("failed to create Rime session")
+	}
+
+	e.sessionID = sessionID
+
+	// A new session starts with the default settings, the schema and the
+	// ASCII mode of the old session are restored.
+	if e.schemaID != "" {
+		schemaIDC := C.CString(e.schemaID)
+		C.api_select_schema(e.api, e.sessionID, schemaIDC)
+		C.free(unsafe.Pointer(schemaIDC))
+	}
+
+	if e.asciiMode {
+		optionC := C.CString("ascii_mode")
+		C.api_set_option(e.api, e.sessionID, optionC, 1)
+		C.free(unsafe.Pointer(optionC))
+	}
+
+	return nil
+}
+
+// ensureSession makes sure that the session exists.  librime destroys all
+// sessions when the user data is synced, a new one is created then.
+func (e *Engine) ensureSession() error {
+	if e.sessionID != 0 && C.api_find_session(e.api, e.sessionID) != 0 {
+		return nil
+	}
+
+	e.sessionID = 0
+	return e.createSession()
+}
+
+// ProcessKey processes a key event and returns the updated context.
+// keyCode is the X11/Wayland keysym, mask is the modifier mask.
+func (e *Engine) ProcessKey(keyCode uint32, mask uint32) (*Context, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if err := e.ensureSession(); err != nil {
+		return nil, err
+	}
+
+	processed := C.api_process_key(e.api, e.sessionID, C.int(keyCode), C.int(mask))
+	if processed == 0 {
+		return nil, nil // Key not consumed by Rime
+	}
+
+	return e.getContext()
+}
+
+// CommitComposition commits the current composition.
+func (e *Engine) CommitComposition() (*Context, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.sessionID == 0 {
+		return nil, errors.New("no active session")
+	}
+
+	C.api_commit_composition(e.api, e.sessionID)
+	return e.getContext()
+}
+
+// ClearComposition clears the current composition.
+func (e *Engine) ClearComposition() (*Context, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.sessionID == 0 {
+		return nil, errors.New("no active session")
+	}
+
+	C.api_clear_composition(e.api, e.sessionID)
+	return e.getContext()
+}
+
+// GetContext retrieves the current context without processing a key.
+func (e *Engine) GetContext() (*Context, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.sessionID == 0 {
+		return nil, errors.New("no active session")
+	}
+
+	return e.getContext()
+}
+
+// TakeCommit returns the text that the engine committed since the last
+// call and clears it.  An empty string means that nothing was committed.
+func (e *Engine) TakeCommit() (string, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.sessionID == 0 {
+		return "", errors.New("no active session")
+	}
+
+	var commit C.RimeCommit
+	C.rime_struct_init_commit(&commit)
+
+	if C.api_get_commit(e.api, e.sessionID, &commit) == 0 {
+		return "", nil
+	}
+	defer C.api_free_commit(e.api, &commit)
+
+	if commit.text == nil {
+		return "", nil
+	}
+	return C.GoString(commit.text), nil
+}
+
+// getContext retrieves the current context (must hold lock).
+func (e *Engine) getContext() (*Context, error) {
+	var ctx C.RimeContext
+	C.rime_struct_init_context(&ctx)
+
+	if C.api_get_context(e.api, e.sessionID, &ctx) == 0 {
+		return nil, errors.New("failed to get context")
+	}
+	defer C.api_free_context(e.api, &ctx)
+
+	return e.convertContext(&ctx), nil
+}
+
+// GetStatus retrieves the current session status.
+func (e *Engine) GetStatus() (*SessionStatus, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	return e.getStatus()
+}
+
+// getStatus retrieves the current session status (must hold lock).
+func (e *Engine) getStatus() (*SessionStatus, error) {
+	if e.sessionID == 0 {
+		return nil, errors.New("no active session")
+	}
+
+	var status C.RimeStatus
+	C.rime_struct_init_status(&status)
+
+	if C.api_get_status(e.api, e.sessionID, &status) == 0 {
+		return nil, errors.New("failed to get status")
+	}
+	// The status owns the strings of the schema, they have to be freed.
+	defer C.api_free_status(e.api, &status)
+
+	result := &SessionStatus{
+		IsDisabled:    status.is_disabled != 0,
+		IsComposing:   status.is_composing != 0,
+		IsASCIIMode:   status.is_ascii_mode != 0,
+		IsFullShape:   status.is_full_shape != 0,
+		IsSimplified:  status.is_simplified != 0,
+		IsTraditional: status.is_traditional != 0,
+		IsASCIIPunct:  status.is_ascii_punct != 0,
+	}
+
+	if status.schema_id != nil {
+		result.SchemaID = C.GoString(status.schema_id)
+	}
+	if status.schema_name != nil {
+		result.SchemaName = C.GoString(status.schema_name)
+	}
+
+	// Remember the settings, they are restored when the session has to be
+	// created again.
+	e.schemaID = result.SchemaID
+	e.asciiMode = result.IsASCIIMode
+
+	return result, nil
+}
+
+// ListSchemas returns all available schemas.
+func (e *Engine) ListSchemas() ([]Schema, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if !e.initialized {
+		return nil, errors.New("engine not initialized")
+	}
+
+	// RimeSchemaList does NOT have data_size member, so no RIME_STRUCT_INIT
+	var list C.RimeSchemaList
+	// Zero initialize
+	list.size = 0
+	list.list = nil
+
+	if C.api_get_schema_list(e.api, &list) == 0 {
+		return nil, errors.New("failed to get schema list")
+	}
+	defer C.api_free_schema_list(e.api, &list)
+
+	n := int(list.size)
+	schemas := make([]Schema, n)
+	for i := 0; i < n; i++ {
+		item := (*C.RimeSchemaListItem)(unsafe.Pointer(uintptr(unsafe.Pointer(list.list)) + uintptr(i)*unsafe.Sizeof(C.RimeSchemaListItem{})))
+		schemas[i] = Schema{
+			SchemaID: C.GoString(item.schema_id),
+			Name:     C.GoString(item.name),
+			// SchemaFile not available in this API version
+		}
+	}
+	return schemas, nil
+}
+
+// SelectSchema switches to the specified schema.
+func (e *Engine) SelectSchema(schemaID string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.sessionID == 0 {
+		return errors.New("no active session")
+	}
+
+	schemaIDC := C.CString(schemaID)
+	defer C.free(unsafe.Pointer(schemaIDC))
+
+	if C.api_select_schema(e.api, e.sessionID, schemaIDC) == 0 {
+		return fmt.Errorf("failed to select schema: %s", schemaID)
+	}
+
+	e.schemaID = schemaID
+	return nil
+}
+
+// SetOption sets a boolean option (e.g., ascii_mode, full_shape).
+func (e *Engine) SetOption(option string, value bool) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.sessionID == 0 {
+		return errors.New("no active session")
+	}
+
+	optionC := C.CString(option)
+	defer C.free(unsafe.Pointer(optionC))
+
+	val := C.int(0)
+	if value {
+		val = 1
+	}
+
+	C.api_set_option(e.api, e.sessionID, optionC, val)
+	return nil
+}
+
+// ToggleASCII switches the session between the Chinese and the ASCII mode
+// and reports the new state.  The state is read from the engine, so that
+// the Wayland and the X11 backend stay in sync when they share a session.
+func (e *Engine) ToggleASCII() (bool, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.sessionID == 0 {
+		return false, errors.New("no active session")
+	}
+
+	var status C.RimeStatus
+	C.rime_struct_init_status(&status)
+	if C.api_get_status(e.api, e.sessionID, &status) == 0 {
+		return false, errors.New("failed to get status")
+	}
+
+	ascii := status.is_ascii_mode == 0
+
+	optionC := C.CString("ascii_mode")
+	defer C.free(unsafe.Pointer(optionC))
+
+	val := C.int(0)
+	if ascii {
+		val = 1
+	}
+	C.api_set_option(e.api, e.sessionID, optionC, val)
+
+	e.asciiMode = ascii
+
+	return ascii, nil
+}
+
+// Deploy runs the deployment (rebuild user dictionary).
+func (e *Engine) Deploy() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if !e.initialized {
+		return errors.New("engine not initialized")
+	}
+
+	// Use the deploy function which does the full deployment
+	if C.api_deploy(e.api) == 0 {
+		return errors.New("deployment failed")
+	}
+	return nil
+}
+
+// SyncUserData syncs user data to disk.
+//
+// librime destroys all sessions when the user data is synced, so a new
+// session is created afterwards and the schema and the ASCII mode of the
+// old session are restored.
+func (e *Engine) SyncUserData() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	// Remember the settings of the session before it is destroyed.
+	if status, err := e.getStatus(); err == nil {
+		e.schemaID = status.SchemaID
+		e.asciiMode = status.IsASCIIMode
+	}
+
+	C.api_sync_user_data(e.api)
+
+	// The maintenance runs in its own thread.
+	C.api_join_maintenance_thread(e.api)
+
+	// The sync destroyed the session, a new one is needed.
+	e.sessionID = 0
+	return e.ensureSession()
+}
+
+// Close cleans up the engine resources.
+func (e *Engine) Close() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.sessionID != 0 {
+		e.sessionID = 0
+	}
+
+	if e.initialized {
+		C.api_finalize(e.api)
+		e.initialized = false
+	}
+}
+
+// convertContext converts a C RimeContext to Go Context.
+func (e *Engine) convertContext(cctx *C.RimeContext) *Context {
+	ctx := &Context{}
+
+	// Composition
+	if cctx.composition.length > 0 {
+		ctx.Composition.Preedit = C.GoStringN(cctx.composition.preedit, C.int(cctx.composition.length))
+		ctx.Composition.CursorPos = int(cctx.composition.cursor_pos)
+		ctx.Composition.SelStart = int(cctx.composition.sel_start)
+		ctx.Composition.SelEnd = int(cctx.composition.sel_end)
+	}
+
+	// Menu / Candidates
+	if cctx.menu.num_candidates > 0 {
+		n := int(cctx.menu.num_candidates)
+		ctx.Menu.Candidates = make([]Candidate, n)
+		ctx.Menu.Highlighted = int(cctx.menu.highlighted_candidate_index)
+		ctx.Menu.PageSize = int(cctx.menu.page_size)
+		ctx.Menu.PageNo = int(cctx.menu.page_no)
+		ctx.Menu.IsLastPage = cctx.menu.is_last_page != 0
+
+		// Select labels - from context.select_labels (char**)
+		if cctx.select_labels != nil {
+			ctx.Menu.SelectLabels = make([]string, n)
+			for i := 0; i < n; i++ {
+				// select_labels is char**, so we need to dereference
+				labelPtr := (**C.char)(unsafe.Pointer(uintptr(unsafe.Pointer(cctx.select_labels)) + uintptr(i)*unsafe.Sizeof(uintptr(0))))
+				if labelPtr != nil && *labelPtr != nil {
+					ctx.Menu.SelectLabels[i] = C.GoString(*labelPtr)
+				} else {
+					ctx.Menu.SelectLabels[i] = fmt.Sprintf("%d", i+1)
+				}
+			}
+		}
+
+		// Candidates - menu.candidates is RimeCandidate*
+		for i := 0; i < n; i++ {
+			cand := (*C.RimeCandidate)(unsafe.Pointer(uintptr(unsafe.Pointer(cctx.menu.candidates)) + uintptr(i)*unsafe.Sizeof(C.RimeCandidate{})))
+			ctx.Menu.Candidates[i] = Candidate{
+				Text:    C.GoString(cand.text),
+				Comment: C.GoString(cand.comment),
+			}
+		}
+	}
+
+	// Commit text
+	if cctx.commit_text_preview != nil {
+		ctx.Commit = C.GoString(cctx.commit_text_preview)
+	}
+
+	return ctx
+}
+
+// Key masks matching X11/Wayland key event modifiers.
+const (
+	MaskShift   = 1 << 0
+	MaskLock    = 1 << 1
+	MaskControl = 1 << 2
+	MaskMod1    = 1 << 3 // Alt
+	MaskMod2    = 1 << 4
+	MaskMod3    = 1 << 5
+	MaskMod4    = 1 << 6 // Super/Win
+	MaskMod5    = 1 << 7
+	MaskRelease = 1 << 31 // Key release flag
+)

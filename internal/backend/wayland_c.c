@@ -1,0 +1,605 @@
+/*
+ * wayland_c.c - libwayland glue for the omarchy-rime input method.
+ *
+ * Implements the compositor side of the input-method-v2 protocol:
+ *
+ *   zwp_input_method_manager_v2   -> zwp_input_method_v2
+ *   zwp_input_method_v2.grab_keyboard -> zwp_input_method_keyboard_grab_v2
+ *   zwp_virtual_keyboard_manager_v1 -> zwp_virtual_keyboard_v1
+ *
+ * Keys that the input method does not consume are replayed to the focused
+ * client through the virtual keyboard, which is the mechanism the protocol
+ * defines for input-method-v2 implementations.
+ */
+
+#include "wayland_c.h"
+
+#include <errno.h>
+#include <poll.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <wayland-client.h>
+#include <xkbcommon/xkbcommon.h>
+
+#include "input-method-unstable-v2-client-header.h"
+#include "virtual-keyboard-unstable-v1-client-header.h"
+
+/* Implemented in Go (wayland.go). */
+extern void omarchyGoActivate(void);
+extern void omarchyGoDeactivate(void);
+extern void omarchyGoDone(void);
+extern void omarchyGoUnavailable(void);
+extern void omarchyGoKey(uint32_t serial, uint32_t time, uint32_t key, uint32_t state);
+extern void omarchyGoModifiers(uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group);
+extern void omarchyGoError(const char *message);
+
+struct omarchy_rime_im {
+    struct wl_display *display;
+    struct wl_registry *registry;
+    struct wl_seat *seat;
+    struct zwp_input_method_manager_v2 *im_manager;
+    struct zwp_input_method_v2 *input_method;
+    struct zwp_virtual_keyboard_manager_v1 *vk_manager;
+    struct zwp_virtual_keyboard_v1 *virtual_keyboard;
+    struct zwp_input_method_keyboard_grab_v2 *keyboard_grab;
+
+    struct xkb_context *xkb_ctx;
+    struct xkb_keymap *keymap;
+    struct xkb_state *xkb_state;
+
+    /* Keymap fd handed to the virtual keyboard. Kept open until it is
+     * replaced so that the SCM_RIGHTS transfer cannot race with close(). */
+    int keymap_fd;
+
+    uint32_t serial;
+    uint32_t mods_depressed;
+    uint32_t mods_latched;
+    uint32_t mods_locked;
+    uint32_t group;
+
+    uint32_t vk_depressed;
+    uint32_t vk_latched;
+    uint32_t vk_locked;
+    uint32_t vk_group;
+    int vk_mods_valid;
+
+    int active;
+    int available;
+    int have_keymap;
+
+    /* The compositor refuses a second input method.  When the previous
+     * owner of the seat is still shutting down, the new input method is
+     * rejected with the "unavailable" event.  The object is created again
+     * after this many milliseconds.  The delay grows with every attempt,
+     * another input method may stay in the way for a long time. */
+    int64_t retry_at;
+    int64_t retry_delay;
+
+    /* The keyboard grab follows the activation state of the input method.
+     * The compositor sends the activate and deactivate events before the
+     * matching done event, so the grab is changed when the state is
+     * applied. */
+    int pending_activate;
+    int pending_deactivate;
+};
+
+/* ------------------------------------------------------------------ */
+/* zwp_input_method_v2                                                 */
+/* ------------------------------------------------------------------ */
+
+/* The current time in milliseconds, used to space out the retries. */
+static int64_t now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static void grab_keyboard(omarchy_rime_im *self);
+static void release_keyboard(omarchy_rime_im *self);
+
+static void im_activate(void *data, struct zwp_input_method_v2 *im) {
+    (void)im;
+    omarchy_rime_im *self = data;
+    self->active = 1;
+    self->pending_activate = 1;
+    omarchyGoActivate();
+}
+
+static void im_deactivate(void *data, struct zwp_input_method_v2 *im) {
+    (void)im;
+    omarchy_rime_im *self = data;
+    self->active = 0;
+    self->pending_deactivate = 1;
+    omarchyGoDeactivate();
+}
+
+static void im_surrounding_text(void *data, struct zwp_input_method_v2 *im, const char *text, uint32_t cursor, uint32_t anchor) {
+    (void)data;
+    (void)im;
+}
+
+static void im_text_change_cause(void *data, struct zwp_input_method_v2 *im, uint32_t cause) {
+    (void)data;
+    (void)im;
+}
+
+static void im_content_type(void *data, struct zwp_input_method_v2 *im, uint32_t hint, uint32_t purpose) {
+    (void)data;
+    (void)im;
+}
+
+static void im_done(void *data, struct zwp_input_method_v2 *im) {
+    (void)im;
+    omarchy_rime_im *self = data;
+    self->serial++;
+
+    /* The state of the input method is applied with the done event, so the
+     * keyboard grab follows the activation state. */
+    if (self->pending_deactivate) {
+        self->pending_deactivate = 0;
+        release_keyboard(self);
+    }
+
+    if (self->pending_activate) {
+        self->pending_activate = 0;
+        /* There can only be one grab, so the old one is released first. */
+        release_keyboard(self);
+        grab_keyboard(self);
+    }
+
+    omarchyGoDone();
+}
+
+static void im_unavailable(void *data, struct zwp_input_method_v2 *im) {
+    (void)im;
+    omarchy_rime_im *self = data;
+
+    /* The compositor does not accept this input method (any more).  The
+     * object is dropped and created again later, otherwise the daemon
+     * would stay without an input method until it is restarted. */
+    release_keyboard(self);
+    self->available = 0;
+    self->active = 0;
+    self->pending_activate = 0;
+    self->pending_deactivate = 0;
+
+    if (self->input_method) {
+        zwp_input_method_v2_destroy(self->input_method);
+        self->input_method = NULL;
+    }
+
+    /* Try again later, the delay grows with every attempt so that a
+     * running input method is not flooded with requests. */
+    self->retry_at = now_ms() + self->retry_delay;
+    self->retry_delay *= 2;
+    if (self->retry_delay > 30000)
+        self->retry_delay = 30000;
+
+    omarchyGoUnavailable();
+}
+
+static const struct zwp_input_method_v2_listener im_listener = {
+    .activate = im_activate,
+    .deactivate = im_deactivate,
+    .surrounding_text = im_surrounding_text,
+    .text_change_cause = im_text_change_cause,
+    .content_type = im_content_type,
+    .done = im_done,
+    .unavailable = im_unavailable,
+};
+
+/* ------------------------------------------------------------------ */
+/* zwp_input_method_keyboard_grab_v2                                   */
+/* ------------------------------------------------------------------ */
+
+static void grab_keymap(void *data, struct zwp_input_method_keyboard_grab_v2 *grab, uint32_t format, int32_t fd, uint32_t size) {
+    (void)grab;
+    omarchy_rime_im *self = data;
+
+    if (format != WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1) {
+        close(fd);
+        return;
+    }
+
+    char *map = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+    if (map == MAP_FAILED) {
+        close(fd);
+        return;
+    }
+
+    if (!self->xkb_ctx)
+        self->xkb_ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+
+    struct xkb_keymap *keymap = xkb_keymap_new_from_string(self->xkb_ctx, map, XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS);
+
+    if (getenv("OMARCHY_RIME_DUMP_KEYMAP")) {
+        FILE *dump = fopen(getenv("OMARCHY_RIME_DUMP_KEYMAP"), "w");
+        if (dump) {
+            fwrite(map, 1, size, dump);
+            fclose(dump);
+        }
+    }
+
+    munmap(map, size);
+
+    if (!keymap) {
+        close(fd);
+        omarchyGoError("failed to compile the Wayland keymap");
+        return;
+    }
+
+    if (self->keymap)
+        xkb_keymap_unref(self->keymap);
+    if (self->xkb_state)
+        xkb_state_unref(self->xkb_state);
+
+    self->keymap = keymap;
+    self->xkb_state = xkb_state_new(keymap);
+    self->have_keymap = self->xkb_state != NULL;
+
+    /* The virtual keyboard needs the keymap as well, otherwise it cannot
+     * translate the keycodes we forward. */
+    if (self->virtual_keyboard) {
+        zwp_virtual_keyboard_v1_keymap(self->virtual_keyboard, format, fd, size);
+        if (self->keymap_fd >= 0)
+            close(self->keymap_fd);
+        self->keymap_fd = fd;
+    } else {
+        close(fd);
+    }
+}
+
+static void grab_key(void *data, struct zwp_input_method_keyboard_grab_v2 *grab, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
+    (void)grab;
+    omarchy_rime_im *self = data;
+    omarchyGoKey(serial, time, key, state);
+}
+
+static void grab_modifiers(void *data, struct zwp_input_method_keyboard_grab_v2 *grab, uint32_t serial, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group) {
+    (void)grab;
+    (void)serial;
+    omarchy_rime_im *self = data;
+
+    self->mods_depressed = depressed;
+    self->mods_latched = latched;
+    self->mods_locked = locked;
+    self->group = group;
+
+    if (self->xkb_state)
+        xkb_state_update_mask(self->xkb_state, depressed, latched, locked, 0, 0, group);
+
+    omarchyGoModifiers(depressed, latched, locked, group);
+}
+
+static void grab_repeat_info(void *data, struct zwp_input_method_keyboard_grab_v2 *grab, int32_t rate, int32_t delay) {
+    (void)data;
+    (void)grab;
+    (void)rate;
+    (void)delay;
+}
+
+static const struct zwp_input_method_keyboard_grab_v2_listener grab_listener = {
+    .keymap = grab_keymap,
+    .key = grab_key,
+    .modifiers = grab_modifiers,
+    .repeat_info = grab_repeat_info,
+};
+
+/* Grab the keyboard so that the compositor routes the key events here. */
+static void grab_keyboard(omarchy_rime_im *self) {
+    if (!self->input_method || self->keyboard_grab)
+        return;
+
+    self->keyboard_grab = zwp_input_method_v2_grab_keyboard(self->input_method);
+    if (!self->keyboard_grab) {
+        omarchyGoError("failed to grab the keyboard");
+        return;
+    }
+
+    zwp_input_method_keyboard_grab_v2_add_listener(self->keyboard_grab, &grab_listener, self);
+}
+
+/* Releasing the grab object gives the keyboard back to the compositor, so
+ * that the keys reach the focused client (an X11 client for example). */
+static void release_keyboard(omarchy_rime_im *self) {
+    if (!self->keyboard_grab)
+        return;
+
+    zwp_input_method_keyboard_grab_v2_release(self->keyboard_grab);
+    self->keyboard_grab = NULL;
+}
+
+/* ------------------------------------------------------------------ */
+/* wl_registry                                                          */
+/* ------------------------------------------------------------------ */
+
+static void create_protocol_objects(omarchy_rime_im *self) {
+    if (!self->input_method && self->seat && self->im_manager) {
+        self->input_method = zwp_input_method_manager_v2_get_input_method(self->im_manager, self->seat);
+        zwp_input_method_v2_add_listener(self->input_method, &im_listener, self);
+
+        self->available = 1;
+    }
+
+    /* The virtual keyboard manager may show up after the input method
+     * manager, so it is created separately. */
+    if (!self->virtual_keyboard && self->vk_manager && self->seat) {
+        self->virtual_keyboard = zwp_virtual_keyboard_manager_v1_create_virtual_keyboard(self->vk_manager, self->seat);
+    }
+}
+
+/* Create the input method again after the compositor rejected it. */
+static void retry_input_method(omarchy_rime_im *self) {
+    if (self->input_method || !self->seat || !self->im_manager)
+        return;
+
+    if (now_ms() < self->retry_at)
+        return;
+
+    create_protocol_objects(self);
+    if (self->input_method) {
+        /* The compositor accepted the input method again, the next failure
+         * may start with a short delay. */
+        self->retry_delay = 1000;
+        wl_display_flush(self->display);
+    }
+}
+
+static void registry_global(void *data, struct wl_registry *registry, uint32_t name, const char *interface, uint32_t version) {
+    omarchy_rime_im *self = data;
+
+    if (strcmp(interface, "wl_seat") == 0) {
+        if (!self->seat)
+            self->seat = wl_registry_bind(registry, name, &wl_seat_interface, version < 5 ? version : 5);
+    } else if (strcmp(interface, "zwp_input_method_manager_v2") == 0) {
+        if (!self->im_manager)
+            self->im_manager = wl_registry_bind(registry, name, &zwp_input_method_manager_v2_interface, version < 1 ? version : 1);
+    } else if (strcmp(interface, "zwp_virtual_keyboard_manager_v1") == 0) {
+        if (!self->vk_manager)
+            self->vk_manager = wl_registry_bind(registry, name, &zwp_virtual_keyboard_manager_v1_interface, version < 1 ? version : 1);
+    }
+}
+
+static void registry_global_remove(void *data, struct wl_registry *registry, uint32_t name) {
+    (void)data;
+    (void)registry;
+    (void)name;
+}
+
+static const struct wl_registry_listener registry_listener = {
+    .global = registry_global,
+    .global_remove = registry_global_remove,
+};
+
+/* ------------------------------------------------------------------ */
+/* Public API                                                           */
+/* ------------------------------------------------------------------ */
+
+omarchy_rime_im *omarchy_im_connect(void) {
+    omarchy_rime_im *self = calloc(1, sizeof(*self));
+    if (!self)
+        return NULL;
+
+    self->keymap_fd = -1;
+    self->retry_delay = 1000;
+
+    self->display = wl_display_connect(NULL);
+    if (!self->display) {
+        free(self);
+        return NULL;
+    }
+
+    self->registry = wl_display_get_registry(self->display);
+    wl_registry_add_listener(self->registry, &registry_listener, self);
+
+    if (wl_display_roundtrip(self->display) < 0) {
+        omarchy_im_disconnect(self);
+        return NULL;
+    }
+
+    /* The objects are created after the registry roundtrip so that every
+     * global is known before the input method is registered. */
+    create_protocol_objects(self);
+
+    if (!self->input_method) {
+        omarchyGoError("the compositor does not provide zwp_input_method_manager_v2");
+        omarchy_im_disconnect(self);
+        return NULL;
+    }
+
+    /* Send the requests that created the input method and wait for the
+     * compositor to answer. */
+    if (wl_display_flush(self->display) < 0 || wl_display_roundtrip(self->display) < 0) {
+        omarchy_im_disconnect(self);
+        return NULL;
+    }
+
+    return self;
+}
+
+void omarchy_im_disconnect(omarchy_rime_im *self) {
+    if (!self)
+        return;
+
+    if (self->keyboard_grab)
+        zwp_input_method_keyboard_grab_v2_release(self->keyboard_grab);
+    if (self->virtual_keyboard)
+        zwp_virtual_keyboard_v1_destroy(self->virtual_keyboard);
+    if (self->input_method)
+        zwp_input_method_v2_destroy(self->input_method);
+    if (self->im_manager)
+        zwp_input_method_manager_v2_destroy(self->im_manager);
+    if (self->vk_manager)
+        zwp_virtual_keyboard_manager_v1_destroy(self->vk_manager);
+    if (self->seat)
+        wl_seat_destroy(self->seat);
+    if (self->registry)
+        wl_registry_destroy(self->registry);
+
+    if (self->xkb_state)
+        xkb_state_unref(self->xkb_state);
+    if (self->keymap)
+        xkb_keymap_unref(self->keymap);
+    if (self->xkb_ctx)
+        xkb_context_unref(self->xkb_ctx);
+
+    if (self->keymap_fd >= 0)
+        close(self->keymap_fd);
+
+    if (self->display)
+        wl_display_disconnect(self->display);
+
+    free(self);
+}
+
+int omarchy_im_poll(omarchy_rime_im *self, int timeout_ms) {
+    if (!self || !self->display)
+        return -1;
+
+    /* The compositor may have rejected the input method, in that case a
+     * new one is registered. */
+    retry_input_method(self);
+
+    /* Prepare the display for reading.  The compositor may have queued
+     * events that still have to be dispatched, in that case the call fails
+     * and the events are dispatched first. */
+    while (wl_display_prepare_read(self->display) != 0) {
+        if (wl_display_dispatch_pending(self->display) < 0)
+            return -1;
+    }
+
+    struct pollfd pfd;
+    pfd.fd = wl_display_get_fd(self->display);
+    pfd.events = POLLIN;
+    pfd.revents = 0;
+
+    int rc = poll(&pfd, 1, timeout_ms);
+    if (rc < 0) {
+        wl_display_cancel_read(self->display);
+        return (errno == EINTR) ? 0 : -1;
+    }
+
+    if (rc == 0) {
+        wl_display_cancel_read(self->display);
+        return 0;
+    }
+
+    if (wl_display_read_events(self->display) < 0)
+        return -1;
+
+    if (wl_display_dispatch_pending(self->display) < 0)
+        return -1;
+
+    return 1;
+}
+
+int omarchy_im_dispatch_pending(omarchy_rime_im *self) {
+    if (!self || !self->display)
+        return -1;
+    return wl_display_dispatch_pending(self->display) < 0 ? -1 : 0;
+}
+
+int omarchy_im_flush(omarchy_rime_im *self) {
+    if (!self || !self->display)
+        return -1;
+    return wl_display_flush(self->display);
+}
+
+int omarchy_im_is_active(const omarchy_rime_im *self) {
+    return self ? self->active : 0;
+}
+
+uint32_t omarchy_im_serial(const omarchy_rime_im *self) {
+    return self ? self->serial : 0;
+}
+
+int omarchy_im_has_keymap(const omarchy_rime_im *self) {
+    return self ? self->have_keymap : 0;
+}
+
+uint32_t omarchy_im_keysym(const omarchy_rime_im *self, uint32_t keycode, uint32_t *out_mask) {
+    if (out_mask)
+        *out_mask = 0;
+
+    if (!self || !self->xkb_state)
+        return 0;
+
+    /* Wayland uses evdev keycodes, xkbcommon expects the XKB keycode. */
+    xkb_keycode_t kc = (xkb_keycode_t)(keycode + 8);
+
+    xkb_keysym_t sym = xkb_state_key_get_one_sym(self->xkb_state, kc);
+
+    if (getenv("OMARCHY_RIME_DEBUG"))
+        fprintf(stderr, "[wl] raw keycode=%u kc=%u sym=0x%x\n", keycode, kc, sym);
+
+    uint32_t mask = 0;
+    const uint32_t pressed = XKB_STATE_MODS_DEPRESSED | XKB_STATE_MODS_LATCHED;
+
+    if (xkb_state_mod_name_is_active(self->xkb_state, XKB_MOD_NAME_SHIFT, pressed) > 0)
+        mask |= OMARCHY_MASK_SHIFT;
+    if (xkb_state_mod_name_is_active(self->xkb_state, XKB_MOD_NAME_CAPS, XKB_STATE_MODS_LOCKED) > 0)
+        mask |= OMARCHY_MASK_LOCK;
+    if (xkb_state_mod_name_is_active(self->xkb_state, XKB_MOD_NAME_CTRL, pressed) > 0)
+        mask |= OMARCHY_MASK_CONTROL;
+    if (xkb_state_mod_name_is_active(self->xkb_state, XKB_MOD_NAME_ALT, pressed) > 0)
+        mask |= OMARCHY_MASK_MOD1;
+    if (xkb_state_mod_name_is_active(self->xkb_state, XKB_MOD_NAME_LOGO, pressed) > 0)
+        mask |= OMARCHY_MASK_MOD4;
+
+    if (out_mask)
+        *out_mask = mask;
+
+    return (uint32_t)sym;
+}
+
+void omarchy_im_commit_text(omarchy_rime_im *self, const char *utf8) {
+    if (!self || !self->input_method || !utf8)
+        return;
+
+    zwp_input_method_v2_commit_string(self->input_method, utf8);
+    zwp_input_method_v2_commit(self->input_method, self->serial);
+    wl_display_flush(self->display);
+}
+
+void omarchy_im_set_preedit(omarchy_rime_im *self, const char *utf8, int32_t cursor_begin, int32_t cursor_end) {
+    if (!self || !self->input_method || !utf8)
+        return;
+
+    zwp_input_method_v2_set_preedit_string(self->input_method, utf8, cursor_begin, cursor_end);
+    zwp_input_method_v2_commit(self->input_method, self->serial);
+    wl_display_flush(self->display);
+}
+
+void omarchy_im_delete_surrounding(omarchy_rime_im *self, uint32_t before_length, uint32_t after_length) {
+    if (!self || !self->input_method)
+        return;
+
+    zwp_input_method_v2_delete_surrounding_text(self->input_method, before_length, after_length);
+    zwp_input_method_v2_commit(self->input_method, self->serial);
+    wl_display_flush(self->display);
+}
+
+void omarchy_im_forward_key(omarchy_rime_im *self, uint32_t time, uint32_t keycode, uint32_t state) {
+    if (!self || !self->virtual_keyboard)
+        return;
+
+    /* Keep the modifier state of the virtual keyboard in sync with the
+     * physical keyboard so that the client sees Ctrl/Alt combinations. */
+    if (!self->vk_mods_valid || self->vk_depressed != self->mods_depressed || self->vk_latched != self->mods_latched ||
+        self->vk_locked != self->mods_locked || self->vk_group != self->group) {
+        zwp_virtual_keyboard_v1_modifiers(self->virtual_keyboard, self->mods_depressed, self->mods_latched, self->mods_locked, self->group);
+        self->vk_depressed = self->mods_depressed;
+        self->vk_latched = self->mods_latched;
+        self->vk_locked = self->mods_locked;
+        self->vk_group = self->group;
+        self->vk_mods_valid = 1;
+    }
+
+    zwp_virtual_keyboard_v1_key(self->virtual_keyboard, time, keycode, state);
+    wl_display_flush(self->display);
+}

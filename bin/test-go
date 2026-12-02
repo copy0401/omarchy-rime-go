@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Run the Go tests and the static checks of the input method daemon.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+if ! command -v go >/dev/null 2>&1 && command -v mise >/dev/null 2>&1; then
+  eval "$(mise activate bash)"
+fi
+
+if ! command -v go >/dev/null 2>&1; then
+  echo "go is not installed (install it with 'mise use -g go@latest')" >&2
+  exit 1
+fi
+
+echo "== go vet =="
+go vet ./...
+
+echo "== go test =="
+go test ./...

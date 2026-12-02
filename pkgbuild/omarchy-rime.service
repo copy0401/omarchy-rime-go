@@ -1,0 +1,17 @@
+[Unit]
+Description=Rime input method for Omarchy (Wayland and X11)
+Documentation=man:fcitx5(1)
+# The daemon connects to the Wayland compositor, so it has to start after the
+# graphical session is up.
+After=graphical-session.target
+PartOf=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/omarchy-rime
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target
