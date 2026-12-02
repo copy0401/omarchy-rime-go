@@ -10,7 +10,10 @@ ConditionEnvironment=WAYLAND_DISPLAY
 [Service]
 Type=simple
 ExecStart=/usr/bin/omarchy-rime
-Restart=always
+# The daemon exits with zero when another instance is already running, so
+# that the service does not restart in a loop.  Every other failure is
+# worth a retry.
+Restart=on-failure
 RestartSec=2
 
 [Install]

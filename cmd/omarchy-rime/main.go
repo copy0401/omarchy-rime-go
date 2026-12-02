@@ -58,7 +58,11 @@ func main() {
 	instanceLock, err := lock.Acquire(*lockPath)
 	if err != nil {
 		if errors.Is(err, lock.ErrLocked) {
-			log.Fatalf("Another %s is already running (lock file %s)", appName, *lockPath)
+			// Another instance does the job already, there is nothing to
+			// retry.  The exit code is zero so that the service manager
+			// does not restart the daemon in a loop.
+			log.Printf("Another %s is already running (lock file %s)", appName, *lockPath)
+			os.Exit(0)
 		}
 		log.Fatalf("Failed to lock %s: %v", *lockPath, err)
 	}
