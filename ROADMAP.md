@@ -95,6 +95,52 @@
 
 ### P3：後續改善
 - [ ] 更完整的整合測試（自動啟動臨時 Wayland client、驗證 commit 與 modifier 狀態）。
+
+## 方案與前端研究（2026-12-04）
+
+### 熱鍵機制（librime 1.17 源碼核實）
+- 刪詞 = Editor 的 `delete_candidate` action（`ctx->DeleteCurrentSelection()`），
+  只對**用戶詞典已學習的詞**有效；系統詞無動作。
+- 注音的 `fluency_editor` 是 **FluidEditor 別名**，默認綁定 **Ctrl+Delete** 刪詞；
+  **沒有 Shift+Delete 綁定**。`default.yaml` 的 emacs_editing 把 Ctrl+K 重映射成
+  Shift+Delete，但該重映射依賴 default 層配置進 schema config。
+- 修法（已部署）：`bopomofo_tw.custom.yaml`（console/daemon 兩個用戶目錄）patch
+  `editor/bindings/+` 加 `Shift+Delete: delete_candidate`，並把 `Control+k →
+  Shift+Delete` 重映射寫進 `key_binder/bindings/+`（不依賴 default 合併）。
+  三個熱鍵全通：Ctrl+Delete、Shift+Delete、Ctrl+K。
+- librime API 亦有 `delete_candidate_on_current_page`（可做 bar 右鍵刪詞）。
+
+### rime-bopomofo（官方注音方案）
+- 本機 v1.8（Arch 包 20251223）：**大寫字母鍵**選詞（alternative_select_keys
+  ABCDEFGHIJ）、上下鍵＋回車。
+- 官方 master v3.1：改 **Shift+數字**選字（alternative_select_labels ⇧1..⇧0，
+  key_binder 把 Shift+符號重映射為 KP_1..KP_0），**八股文** grammar 整句輸入，
+  依賴 terra_pinyin 詞典與 librime>=1.16（本機 1.17 ✓）。
+- 兩版都有的功能面：四字形開關（漢/简/港/臺）、反查（`筆畫）、Ctrl+Shift+4 簡繁
+  切換（v3.1）、custom_phrase 自定義短語。
+
+### ibus-rime（參考前端）
+- 設置存於 **config 命名空間 `ibus_rime`**（`rime_api->config_open`）——我們可用
+  `omarchy_rime` 命名空間存 daemon 設置，隨方案配置分發。
+- 內聯顯示三態對照：`inline_preedit`（開/關）、**`preedit_style: composition`
+  （顯示原始輸入碼）| `preview`（顯示轉換預覽）**、`cursor_type`（insert|select）。
+  Rime API 對應 `composition.preedit` 與 `commit_text_preview`（後者已在我們的
+  getContext 取得）。
+- 狀態以 property 暴露給面板——我們已用 fcitx D-Bus controller 實現同等能力。
+
+### 後續開發項目（依優先級）
+1. **內聯顯示模式**（對齊 ibus-rime）：off / composition（輸入碼，當前）/ preview
+   （轉換預覽）；主控台開關 + `org.omarchy.Rime` D-Bus 動態切換，存 `omarchy_rime`
+   config 命名空間。
+2. **刪詞熱鍵用戶驗收**：打幾個字讓詞典學習後，實測 Ctrl+K / Shift+Delete /
+   Ctrl+Delete（只刪自造詞）。
+3. **主控台熱鍵說明**：列出刪詞、簡繁、反查等可用熱鍵。
+4. **方案升級評估**：bopomofo_tw v1.8 → 官方 v3.1（Shift+數字選字、八股文整句、
+   反查）；部署官方 rime-bopomofo + terra_pinyin 到用戶目錄，需說明選字習慣改變。
+5. **bar 候選右鍵刪詞**：`delete_candidate_on_current_page` API。
+6. **custom_phrase 管理**：主控台編輯自定義短語（user_dict）＋重新部署。
+7. **用戶詞典查看／清理**（主控台）；**status_hint**（光標處顯示中英）；**合成
+   repeat 以 flag 恢復**。
 - [ ] X11 與 Wayland 的按鍵／修飾鍵行為共用測試案例。
 - [ ] 視實際需求增加列上外觀選項，但不引入浮動候選視窗。
 
