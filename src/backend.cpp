@@ -99,7 +99,7 @@ void Backend::refresh() {
             }
         }
 
-        m_statusJson = Quickshell::makeState(true, m_asciiMode, m_preedit, candidateTexts, m_schemaName);
+        m_statusJson = Quickshell::makeState(true, m_asciiMode, m_preedit, candidateTexts, m_highlighted, m_schemaName);
         if (m_statusEnabled)
             publishStatus();
     } else {
@@ -111,7 +111,7 @@ void Backend::refresh() {
         m_highlighted = 0;
         m_currentSchemaId.clear();
         m_schemaName.clear();
-        m_statusJson = Quickshell::makeState(false, false, {}, {}, {});
+        m_statusJson = Quickshell::makeState(false, false, {}, {}, 0, {});
     }
     emit stateChanged();
 }

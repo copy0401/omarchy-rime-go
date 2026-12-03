@@ -96,28 +96,29 @@ private slots:
     void statusStateShape()
     {
         const QString json = Quickshell::makeState(true, false, QStringLiteral("ni hao"),
-                                               {QStringLiteral("你好"), QStringLiteral("妳好")},
+                                               {QStringLiteral("你好"), QStringLiteral("妳好")}, 1,
                                                QStringLiteral("朙月拼音"));
         const QJsonObject state = QJsonDocument::fromJson(json.toUtf8()).object();
         QCOMPARE(state.value("text").toString(), QStringLiteral("中 ni hao"));
         QCOMPARE(state.value("alt").toString(), QStringLiteral("你好"));
         QCOMPARE(state.value("class").toString(), QStringLiteral("composing"));
+        QCOMPARE(state.value("highlight").toInt(), 1);
         QVERIFY(state.value("tooltip").toString().contains(QStringLiteral("你好")));
         QVERIFY(state.value("tooltip").toString().contains(QStringLiteral("朙月拼音")));
 
         const auto ascii = QJsonDocument::fromJson(
-            Quickshell::makeState(true, true, {}, {}, QStringLiteral("朙月拼音")).toUtf8()).object();
+            Quickshell::makeState(true, true, {}, {}, 0, QStringLiteral("朙月拼音")).toUtf8()).object();
         QCOMPARE(ascii.value("text").toString(), QStringLiteral("A"));
         QCOMPARE(ascii.value("class").toString(), QStringLiteral("ascii"));
 
         const auto idle = QJsonDocument::fromJson(
-            Quickshell::makeState(true, false, {}, {}, QStringLiteral("朙月拼音")).toUtf8()).object();
+            Quickshell::makeState(true, false, {}, {}, 0, QStringLiteral("朙月拼音")).toUtf8()).object();
         QCOMPARE(idle.value("text").toString(), QStringLiteral("中"));
         QCOMPARE(idle.value("class").toString(), QStringLiteral("idle"));
         QCOMPARE(idle.value("alt").toString(), QStringLiteral("朙月拼音"));
 
         const auto error = QJsonDocument::fromJson(
-            Quickshell::makeState(false, false, {}, {}, {}).toUtf8()).object();
+            Quickshell::makeState(false, false, {}, {}, 0, {}).toUtf8()).object();
         QCOMPARE(error.value("class").toString(), QStringLiteral("error"));
     }
 
@@ -126,7 +127,7 @@ private slots:
         QTemporaryDir dir;
         const QString path = dir.filePath("bar.json");
         const QString json = Quickshell::makeState(true, false, QStringLiteral("ni\"hao"),
-                                               {QStringLiteral("你好")}, QStringLiteral("朙月拼音"));
+                                               {QStringLiteral("你好")}, 0, QStringLiteral("朙月拼音"));
         QVERIFY(Quickshell::write(path, json));
 
         QFile file(path);

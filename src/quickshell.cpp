@@ -21,7 +21,8 @@ QString defaultPath() {
 }
 
 QString makeState(bool ready, bool asciiMode, const QString &preedit,
-                  const QStringList &candidates, const QString &schemaName) {
+                  const QStringList &candidates, int highlighted,
+                  const QString &schemaName) {
     QJsonObject state;
     QString text;
     if (!ready)
@@ -59,6 +60,10 @@ QString makeState(bool ready, bool asciiMode, const QString &preedit,
         for (const auto &candidate : candidates)
             list.append(candidate);
         state.insert(QStringLiteral("candidates"), list);
+        // The candidate space would commit; the widget marks it in the bar.
+        state.insert(QStringLiteral("highlight"),
+                     highlighted >= 0 && highlighted < candidates.size()
+                         ? highlighted : 0);
     }
     if (!schemaName.isEmpty())
         state.insert(QStringLiteral("schema"), schemaName);

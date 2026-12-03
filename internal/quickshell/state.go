@@ -26,8 +26,11 @@ type State struct {
 	Class      string   `json:"class"`
 	Preedit    string   `json:"preedit,omitempty"`
 	Candidates []string `json:"candidates,omitempty"`
-	Schema     string   `json:"schema,omitempty"`
-	ASCII      bool     `json:"ascii,omitempty"`
+	// Highlight is the 0-based index of the candidate the engine has
+	// selected (space would commit it); the widget marks it in the bar.
+	Highlight int    `json:"highlight,omitempty"`
+	Schema    string `json:"schema,omitempty"`
+	ASCII     bool   `json:"ascii,omitempty"`
 }
 
 // Writer manages the state file.
@@ -83,13 +86,19 @@ func (w *Writer) Write(state State) error {
 	return nil
 }
 
-// BuildState creates a State from the current Rime context.
-func BuildState(ready bool, asciiMode bool, preedit string, candidates []string, schemaName string) State {
+// BuildState creates a State from the current Rime context.  highlight is the
+// 0-based index of the candidate the engine has selected on the current page.
+func BuildState(ready bool, asciiMode bool, preedit string, candidates []string, highlight int, schemaName string) State {
 	state := State{
 		Preedit:    preedit,
 		Candidates: candidates,
+		Highlight:  highlight,
 		Schema:     schemaName,
 		ASCII:      asciiMode,
+	}
+
+	if highlight >= len(candidates) {
+		state.Highlight = 0
 	}
 
 	switch {

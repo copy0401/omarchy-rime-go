@@ -268,7 +268,7 @@ func main() {
 					available = x11Backend != nil && x11Backend.IsAvailable()
 				}
 				if !available {
-					_ = wb.Write(quickshell.BuildState(false, false, "", nil, ""))
+					_ = wb.Write(quickshell.BuildState(false, false, "", nil, 0, ""))
 					continue
 				}
 
@@ -303,11 +303,17 @@ func main() {
 					x11Backend.SetSchemaName(schemaName)
 				}
 
+				highlight := 0
+				if ctx != nil {
+					highlight = ctx.Menu.Highlighted
+				}
+
 				_ = wb.Write(quickshell.BuildState(
 					true,
 					asciiMode,
 					preedit,
 					candidates,
+					highlight,
 					schemaName,
 				))
 			case <-ctx.Done():
@@ -335,7 +341,7 @@ func main() {
 	}
 
 	// Mark the state as unavailable for the Quickshell widget.
-	_ = wb.Write(quickshell.BuildState(false, false, "", nil, ""))
+	_ = wb.Write(quickshell.BuildState(false, false, "", nil, 0, ""))
 
 	log.Println("Goodbye!")
 }
