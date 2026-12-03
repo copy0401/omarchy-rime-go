@@ -45,6 +45,15 @@
   若 `fcitx5` 還在執行，守護程式會等待 Wayland 席位，直到對方離開才自動接管。
 - 實作 fcitx 的 `org.fcitx.Fcitx.Controller1` D-Bus 介面，因此 Omarchy Quickshell
   內建的鍵盤配置小工具會顯示目前方案，`Super + I` / `Super + Shift + I` 可直接切換方案。
+- 主控台的「重新部署」會先在自己的引擎部署，再以 `omarchy-rime --redeploy` 通知執行中的
+  守護程式重新部署；新增或移除的方案、詞典與設定因此會立即反映到全域輸入法與列上指示器。
+  守護程式完成後會丟棄已移除的方案並重建 session。
+- 若 Wayland 席位被其他輸入法搶走（例如 fcitx5 `--replace`），守護程式會退避重試；
+  期間狀態檔寫成 `class: "error"`，列上小工具隨之隱藏，搶回席位後自動恢復。
+- `takeover.sh` 會 mask `omarchy-fcitx5.service` 並把 XDG autostart 的 fcitx5 項目
+  覆寫成 `Hidden=true`：fcitx5 的 unit 是 `Restart=always`，只 disable 的話它每兩秒
+  重啟一次，會在守護程式重啟的空檔把輸入法席位搶回去。`restore-fcitx5.sh` 會
+  unmask 並移除 Hidden 覆寫。
 
 ```sh
 ./bin/build-go                       # go build -o build/omarchy-rime ./cmd/omarchy-rime
@@ -121,8 +130,11 @@ Omarchy v4 的列由 Quickshell 繪製，沒有 Waybar 的 `custom` 模組協定
    所以列上會顯示目前方案（例如「拼」、「倉」、「注」），`Super + I` 與
    `Super + Shift + I` 也會切換 Rime 方案，不需要修改 Omarchy 的 shell。
 2. **Rime 組字小工具**：`configs/quickshell/org.omarchy.rime` 是標準的 Quickshell
-   bar-widget 外掛，以 `FileView` 監看 `/dev/shm/omarchy-rime-go-bar.json`，
-   組字時顯示「中 ni hao  你好」，提示列出候選字，點擊開啟主控台。
+   bar-widget 外掛，以 `FileView` 監看 `/dev/shm/omarchy-rime-go-bar.json`。
+   這個小工具就是輸入法的候選字視窗：候選字固定顯示在列上
+   （「中 ni hao │ 1 你好  2 妳好  3 逆號…」，數字對應選字鍵），
+   不使用游標旁的浮動視窗；閒置時顯示「中」，ASCII 模式顯示「A」，
+   守護程式不是目前的輸入法（例如 fcitx5 搶走席位）時整個隱藏。
 
 安裝到使用者的 shell：
 
@@ -132,8 +144,11 @@ omarchy-rime-quickshell     # 使用者安裝後的指令
 ./scripts/install-quickshell-widget.sh
 ```
 
-小工具會複製到 `~/.config/omarchy/plugins/org.omarchy.rime` 並自動
-`omarchy plugin enable org.omarchy.rime`。狀態檔即使 Quickshell 沒執行也會持續更新。
+小工具會安裝到 `~/.config/omarchy/plugins/org.omarchy.rime-<雜湊>/` 並自動
+`omarchy plugin enable org.omarchy.rime`。外掛 id 固定是 `org.omarchy.rime`，
+但目錄帶有 `BarWidget.qml` 的內容雜湊：Quickshell 以檔案 URL 快取已載入的元件
+（這個 Qt 版本沒有 `Qt.clearComponentCache()`），覆寫同一個檔案不會讓新程式上列，
+換 URL 才會。升級後重跑安裝腳本即可，不需要登出。狀態檔即使 Quickshell 沒執行也會持續更新。
 
 狀態檔欄位：
 
@@ -163,6 +178,7 @@ omarchy-rime-go/
 │   ├── backend/               # Wayland input-method-v2 與 X11 XIM 後端
 │   ├── lock/                  # 單一實例鎖（flock）
 │   ├── fcitx/                 # fcitx D-Bus controller（Quickshell 方案指示器）
+│   ├── control/               # 主控台 → 守護程式的重新部署 D-Bus 介面
 │   └── quickshell/            # Quickshell JSON 狀態
 ├── src/
 │   ├── backend.{h,cpp}       # 狀態、按鍵流程、設定、Quickshell、部署

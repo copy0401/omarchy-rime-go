@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/omarchy/omarchy-rime-go/internal/backend"
+	"github.com/omarchy/omarchy-rime-go/internal/control"
 	"github.com/omarchy/omarchy-rime-go/internal/fcitx"
 	"github.com/omarchy/omarchy-rime-go/internal/lock"
 	"github.com/omarchy/omarchy-rime-go/internal/quickshell"
@@ -29,6 +30,7 @@ func main() {
 	// Parse flags
 	var (
 		showVersion   = flag.Bool("version", false, "Show version and exit")
+		redeployOnly  = flag.Bool("redeploy", false, "Ask the running daemon to redeploy and exit")
 		sharedDir     = flag.String("shared-dir", "/usr/share/rime-data", "Rime shared data directory")
 		userDir       = flag.String("user-dir", "", "Rime user data directory (default: ~/.local/share/omarchy-rime/rime)")
 		statePath     = flag.String("state-path", quickshell.DefaultPath(), "Quickshell state file path")
@@ -62,6 +64,18 @@ func main() {
 			log.Fatalf("Failed to get home directory: %v", err)
 		}
 		*userDir = filepath.Join(home, ".local", "share", "omarchy-rime", "rime")
+	}
+
+	// The console deployed new Rime data in its own process and asks the
+	// running daemon to do the same.  This has to happen before the instance
+	// lock: the daemon holds it.
+	if *redeployOnly {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if err := control.Redeploy(ctx); err != nil {
+			log.Fatalf("Redeploy failed: %v", err)
+		}
+		return
 	}
 
 	// Only one input method may use the Rime user directory, a second
@@ -169,8 +183,9 @@ func main() {
 	// shows the active schema and Super + I cycles the schemas.  fcitx5 may
 	// still own the name if the takeover script has not run; the input
 	// method itself keeps working, only the bar indicator stays with fcitx5.
+	var controller *fcitx.Controller
 	if *enableDBus {
-		controller := fcitx.NewController(fcitx.RimeBackend{Engine: engine})
+		controller = fcitx.NewController(fcitx.RimeBackend{Engine: engine})
 		if err := controller.Serve(ctx, *dbusName); err != nil {
 			if errors.Is(err, fcitx.ErrNameTaken) {
 				log.Printf("D-Bus name %s is owned by another input method; the Quickshell indicator keeps using it", *dbusName)
@@ -180,6 +195,30 @@ func main() {
 		} else {
 			log.Printf("fcitx D-Bus controller published as %s", *dbusName)
 		}
+	}
+
+	// Let the console tell this daemon to redeploy after its own deployment,
+	// so a schema it added or removed reaches the running input method.
+	controlService := control.NewService(func() error {
+		log.Printf("Redeploy requested by the console")
+		if err := engine.Reload(); err != nil {
+			log.Printf("Warning: Redeploy failed: %v", err)
+			return err
+		}
+		if controller != nil {
+			controller.InvalidateSchemas()
+		}
+		log.Printf("Redeploy finished")
+		return nil
+	})
+	if err := controlService.Serve(ctx, control.BusName); err != nil {
+		if errors.Is(err, control.ErrNameTaken) {
+			log.Printf("D-Bus name %s is already owned; the console cannot request a redeploy", control.BusName)
+		} else {
+			log.Printf("Warning: redeploy D-Bus interface unavailable: %v", err)
+		}
+	} else {
+		log.Printf("Redeploy D-Bus interface published as %s", control.BusName)
 	}
 
 	// Periodic sync of user data
@@ -205,6 +244,19 @@ func main() {
 		for {
 			select {
 			case <-ticker.C:
+				// The widget has to disappear when this daemon is not the
+				// input method of the seat: while fcitx5 or another input
+				// method owns the Wayland seat, keys never reach Rime and a
+				// stale "中" on the bar would only lie about who is typing.
+				available := (wlBackend != nil && wlBackend.IsAvailable())
+				if !available {
+					available = x11Backend != nil && x11Backend.IsAvailable()
+				}
+				if !available {
+					_ = wb.Write(quickshell.BuildState(false, false, "", nil, ""))
+					continue
+				}
+
 				status, err := engine.GetStatus()
 				if err != nil {
 					continue

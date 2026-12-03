@@ -1,10 +1,14 @@
 #include "backend.h"
 
 #include <QClipboard>
+#include <QCoreApplication>
 #include <QDesktopServices>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
+#include <QProcess>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QStringList>
 #include <QUrl>
 #include <QtConcurrent>
@@ -38,6 +42,10 @@ Backend::Backend(QObject *parent) : QObject(parent) {
             if (!schema.isEmpty())
                 m_engine.selectSchema(schema);
         }
+        // The daemon has its own librime instance and keeps the deployed
+        // configuration in memory, so the deployment above is invisible to
+        // the global input method until it runs it too.
+        notifyDaemon();
         refresh();
     });
 
@@ -244,6 +252,27 @@ void Backend::redeploy() {
     m_deploying = true;
     emit stateChanged();
     m_deployWatcher.setFuture(QtConcurrent::run([this] { m_engine.deploy(); }));
+}
+
+// notifyDaemon asks the running omarchy-rime daemon to redeploy as well.
+//
+// "omarchy-rime --redeploy" calls the daemon's private D-Bus interface; the
+// daemon then runs the deployment in its own librime and recreates its
+// session.  A missing daemon or an older build only means the request is
+// ignored, the console still works on its own.
+void Backend::notifyDaemon() {
+    QString program = QStandardPaths::findExecutable(QStringLiteral("omarchy-rime"));
+    if (program.isEmpty()) {
+        // A user install keeps the daemon next to the console.
+        const QString sibling = QCoreApplication::applicationDirPath()
+                              + QStringLiteral("/omarchy-rime");
+        if (QFileInfo::exists(sibling))
+            program = sibling;
+    }
+    if (program.isEmpty())
+        return;
+
+    QProcess::startDetached(program, {QStringLiteral("--redeploy")});
 }
 
 void Backend::refreshSession() {

@@ -119,6 +119,17 @@ func (c *Controller) listSchemas() ([]Schema, error) {
 	return schemas, nil
 }
 
+// InvalidateSchemas drops the cached schema list.  The daemon calls it after a
+// redeploy so the next indicator poll sees the new list instead of waiting for
+// the cache to expire.
+func (c *Controller) InvalidateSchemas() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.schemas = nil
+	c.loaded = time.Time{}
+}
+
 func (c *Controller) findSchema(id string) (Schema, bool) {
 	schemas, err := c.listSchemas()
 	if err != nil {

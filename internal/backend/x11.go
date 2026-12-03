@@ -143,6 +143,17 @@ func (b *X11Backend) IsActive() bool {
 	return b.active
 }
 
+// IsAvailable reports whether the XIM server is still connected to the
+// X server.
+func (b *X11Backend) IsAvailable() bool {
+	select {
+	case <-b.stopped:
+		return false
+	default:
+		return true
+	}
+}
+
 // handleKey processes one key event of the XIM client.
 func (b *X11Backend) handleKey(sym, mask, keycode uint32, pressed bool) {
 	if !pressed {

@@ -129,6 +129,10 @@ static void api_join_maintenance_thread(RimeApi* api) {
     if (api && api->join_maintenance_thread) api->join_maintenance_thread();
 }
 
+static void api_destroy_session(RimeApi* api, RimeSessionId session_id) {
+    if (api && api->destroy_session) api->destroy_session(session_id);
+}
+
 static Bool api_get_commit(RimeApi* api, RimeSessionId session_id, RimeCommit* commit) {
     if (api && api->get_commit) return api->get_commit(session_id, commit);
     return False;
@@ -473,6 +477,11 @@ func (e *Engine) ListSchemas() ([]Schema, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
+	return e.listSchemas()
+}
+
+// listSchemas returns all available schemas (must hold lock).
+func (e *Engine) listSchemas() ([]Schema, error) {
 	if !e.initialized {
 		return nil, errors.New("engine not initialized")
 	}
@@ -589,6 +598,57 @@ func (e *Engine) Deploy() error {
 		return errors.New("deployment failed")
 	}
 	return nil
+}
+
+// Reload runs the deployment again and recreates the session.
+//
+// The Qt console embeds librime too and deploys the same user directory in its
+// own process.  This daemon keeps the deployed configuration in memory, so a
+// schema added or removed by the console stays invisible here until the
+// maintenance runs again.  The session is recreated afterwards because it
+// still points at the components that were replaced by the deployment.
+func (e *Engine) Reload() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if !e.initialized {
+		return errors.New("engine not initialized")
+	}
+
+	// Keep the settings of the current session; createSession restores them.
+	if status, err := e.getStatus(); err == nil {
+		e.schemaID = status.SchemaID
+		e.asciiMode = status.IsASCIIMode
+	}
+
+	C.api_start_maintenance(e.api, C.Bool(1))
+	for C.api_is_maintenance_mode(e.api) != 0 {
+		runtime.Gosched()
+	}
+	C.api_join_maintenance_thread(e.api)
+
+	// A schema the deployment removed must not keep the session on it; a new
+	// session then starts from the default in user.yaml.
+	if e.schemaID != "" {
+		if schemas, err := e.listSchemas(); err == nil {
+			found := false
+			for _, schema := range schemas {
+				if schema.SchemaID == e.schemaID {
+					found = true
+					break
+				}
+			}
+			if !found {
+				e.schemaID = ""
+			}
+		}
+	}
+
+	if e.sessionID != 0 {
+		C.api_destroy_session(e.api, e.sessionID)
+		e.sessionID = 0
+	}
+	return e.createSession()
 }
 
 // SyncUserData syncs user data to disk.

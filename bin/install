@@ -28,6 +28,13 @@ install -Dm644 "$ROOT/pkgbuild/omarchy-rime.service" "$PREFIX/lib/systemd/user/o
 update-desktop-database "$PREFIX/share/applications" >/dev/null 2>&1 || true
 gtk-update-icon-cache -f -t "$PREFIX/share/icons/hicolor" >/dev/null 2>&1 || true
 
+# A running daemon keeps the old binary in memory.  Restart it so an upgrade
+# takes effect immediately instead of after the next logout.
+if systemctl --user is-active --quiet omarchy-rime.service 2>/dev/null; then
+    systemctl --user restart omarchy-rime.service
+    echo "Restarted omarchy-rime.service"
+fi
+
 echo "Installed $PREFIX/bin/omarchy-rime-go"
 echo "Installed $PREFIX/bin/omarchy-rime"
 echo "Launcher entry: $PREFIX/share/applications/omarchy-rime-go.desktop"

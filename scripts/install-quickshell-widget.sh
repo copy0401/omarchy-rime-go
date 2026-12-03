@@ -24,7 +24,29 @@ if [ -z "${SOURCE:-}" ] || [ ! -d "$SOURCE" ]; then
     exit 1
 fi
 
-DEST="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/org.omarchy.rime"
+PLUGDIR="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins"
+
+# Quickshell keeps a plugin component keyed by its file URL, and the Qt build
+# Omarchy ships has no Qt.clearComponentCache(), so overwriting the widget in
+# place leaves the old code on the bar until the shell restarts.  Staging the
+# plugin under a content-addressed directory gives every release a fresh URL,
+# which a plain rescan then loads; the manifest id stays org.omarchy.rime, so
+# the bar layout does not change.
+if command -v sha256sum >/dev/null 2>&1; then
+    HASH="$(sha256sum "$SOURCE/BarWidget.qml" | cut -c1-12)"
+else
+    HASH="$(cksum "$SOURCE/BarWidget.qml" | awk '{print $1}')"
+fi
+DEST="$PLUGDIR/org.omarchy.rime-$HASH"
+
+# Drop earlier stagings of this widget, otherwise the registry sees two
+# manifests with the same id.
+for old in "$PLUGDIR"/org.omarchy.rime*; do
+    [ -d "$old" ] || continue
+    [ "$old" = "$DEST" ] && continue
+    rm -rf "$old"
+done
+
 mkdir -p "$(dirname "$DEST")"
 rm -rf "$DEST"
 cp -r "$SOURCE" "$DEST"

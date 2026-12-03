@@ -4,7 +4,7 @@
   "name": "Rime input",
   "version": "1.0.0",
   "author": "omarchy-rime-go",
-  "description": "Composition and candidates of the omarchy-rime input method",
+  "description": "Rime candidates shown in the bar instead of a floating popup",
   "kinds": [
     "bar-widget"
   ],
@@ -13,7 +13,7 @@
   },
   "barWidget": {
     "displayName": "Rime input",
-    "description": "Shows the Rime composition and the first candidate while typing",
+    "description": "Shows the composition and the current candidate page in the bar",
     "category": "Input",
     "allowMultiple": false
   }

@@ -154,6 +154,15 @@ func (b *WaylandBackend) IsActive() bool {
 	return b.active
 }
 
+// IsAvailable reports whether this process owns the seat's input method.
+// Another input method (usually a restarted fcitx5) can take the seat away;
+// the backend then retries in the background until the seat is free again.
+func (b *WaylandBackend) IsAvailable() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return !b.unavailable
+}
+
 // handleKey processes one key event of the grabbed keyboard.
 func (b *WaylandBackend) handleKey(serial, tm, keycode, state uint32) {
 	pressed := state&1 != 0

@@ -33,6 +33,17 @@ if systemctl --user is-active --quiet omarchy-fcitx5.service; then
 fi
 systemctl --user disable omarchy-fcitx5.service >/dev/null 2>&1 || true
 
+# fcitx5's unit has Restart=always: as long as it is merely disabled it keeps
+# starting every two seconds, and each start races the omarchy-rime daemon for
+# the input method seat. A daemon restart then hands typing to fcitx5 for a
+# while, which looks exactly like "the input method did not update". Mask the
+# unit (and hide the XDG autostart entry) while omarchy-rime is in charge;
+# restore-fcitx5.sh undoes both.
+systemctl --user mask omarchy-fcitx5.service >/dev/null 2>&1 || true
+AUTOSTART="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
+mkdir -p "$AUTOSTART"
+printf '[Desktop Entry]\nHidden=true\n' > "$AUTOSTART/org.fcitx.Fcitx5.desktop"
+
 echo "==> Installing the omarchy-rime service"
 mkdir -p "$SERVICE_DIR" "$ENV_DIR"
 

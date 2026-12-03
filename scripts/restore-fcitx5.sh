@@ -11,6 +11,12 @@ rm -f "$SERVICE_DIR/omarchy-rime.service"
 systemctl --user daemon-reload
 
 echo "==> Restoring fcitx5"
+# Undo what takeover.sh did to keep fcitx5 from racing for the seat.
+systemctl --user unmask omarchy-fcitx5.service >/dev/null 2>&1 || true
+AUTOSTART="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/org.fcitx.Fcitx5.desktop"
+if [[ -f "$AUTOSTART" ]] && [[ "$(cat "$AUTOSTART")" == $'[Desktop Entry]\nHidden=true' ]]; then
+  rm -f "$AUTOSTART"
+fi
 systemctl --user enable --now omarchy-fcitx5.service >/dev/null 2>&1 || true
 
 echo "==> Removing the X11 input method variables"

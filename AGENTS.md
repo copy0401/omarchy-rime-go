@@ -32,6 +32,7 @@
   - `--state-path` Quickshell 狀態檔路徑（預設 `/dev/shm/omarchy-rime-go-bar.json`）；
     `--waybar-path` 仍可接受但已棄用
   - `--dbus` / `--dbus-name` 是否發布 fcitx D-Bus controller（預設開，名稱 `org.fcitx.Fcitx5`）
+  - `--redeploy` 要求執行中的守護程式重新部署並結束（主控台「重新部署」按鈕使用）
   - `--wayland` / `--x11` 啟用或停用個別後端
   - `--foreground` 前景執行（預設為守護程式模式）
 - 診斷：`OMARCHY_RIME_DEBUG=1` 會印出按鍵、組字與 XIM 訊息
@@ -55,6 +56,7 @@ omarchy-rime-go/
 │   │   └── protocol/          # Wayland 協定 XML 與產生器
 │   ├── lock/                  # 單一實例鎖（flock）
 │   ├── fcitx/                 # fcitx D-Bus controller（Quickshell 方案指示器）
+│   ├── control/               # 主控台 → 守護程式的重新部署 D-Bus 介面
 │   └── quickshell/            # Quickshell JSON 狀態
 │       └── state.go
 ├── src/                       # Qt 主控台原始碼
@@ -98,6 +100,23 @@ omarchy-rime-go/
     `InputMethodGroupInfo` 要用 `[]GroupMethod` 才會是 `a(ss)`。
     fcitx5 仍在執行時 `RequestName` 會失敗（`ErrNameTaken`），守護程式只記錄警告，
     不影響輸入；接管腳本會先停掉 fcitx5。
+11. **重新部署要跨行程**：主控台內嵌自己的 librime，「重新部署」只會更新主控台行程的組態。
+   完成後主控台會執行 `omarchy-rime --redeploy`，透過 `internal/control`
+   （`org.omarchy.Rime` / `/org/omarchy/Rime`）請守護程式呼叫 `Engine.Reload()`：
+   重新執行 maintenance、丟棄已被移除的方案、重建 session，並清掉 fcitx 的方案快取。
+   只改守護程式的部署而不通知主控台（或反之）會讓兩邊顯示不同狀態。
+12. **fcitx5 的 unit 是 `Restart=always`**：只 `disable` 不夠，它每兩秒重啟一次，
+   會在守護程式重啟的空檔把 Wayland 席位搶走（實測發生過）。`takeover.sh` 必須
+   `mask` 該 unit 並把 `~/.config/autostart/org.fcitx.Fcitx5.desktop` 覆寫成
+   `Hidden=true`；`restore-fcitx5.sh` 負責 unmask 與移除覆寫。席位被搶時守護程式
+   退避重試，並把狀態檔寫成 `class: "error"`，讓列上小工具隱藏而不是顯示過期內容。
+13. **Quickshell 外掛更新要換 URL**：shell 以檔案 URL 快取已載入的元件，這個 Qt
+   版本沒有 `Qt.clearComponentCache()`（實測 `typeof Qt.clearComponentCache === "undefined"`），
+   覆寫 `BarWidget.qml` 不會讓新程式上列，改檔名也會因 Quickshell 的目錄快取報
+   `File name case mismatch`。`scripts/install-quickshell-widget.sh` 因此把外掛裝到
+   `~/.config/omarchy/plugins/org.omarchy.rime-<BarWidget.qml 內容雜湊>/`，
+   manifest id 維持 `org.omarchy.rime`（bar layout 不變），安裝時刪除其他
+   `org.omarchy.rime*` 舊目錄。
 
 ## 給 Agent 的工作規範
 
@@ -128,4 +147,8 @@ omarchy-rime-go/
 - [x] `org.fcitx.Fcitx5` D-Bus controller 可被 `indicator.py` 讀取（methods / current / label）
 - [x] `omarchy-input-method cycle`（Super + I）可切換 Rime 方案，狀態檔同步更新
 - [x] Quickshell bar widget 在組字時顯示「中 ni hao  你好」與候選字提示
+- [x] `omarchy-rime --redeploy` 會讓守護程式重新部署；移除方案後列上清單與 session 立即更新
+- [x] 候選字固定顯示在列上小工具（「中 ni hao │ 1 你好  2 妳好…」），即時鍵入即時更新
+- [x] fcitx5 搶走席位或守護程式停止時小工具隱藏（`class: "error"`），恢復後重現
+- [x] `takeover.sh` mask fcitx5 後，fcitx5 不再每兩秒重啟搶席位
 - [ ] 登出／重新登入後確認 X11 環境變數與列上狀態（environment.d 只對新 session 生效）

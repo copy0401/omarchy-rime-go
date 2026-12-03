@@ -102,6 +102,7 @@ private:
     void drainCommits();
     void publishStatus();
     void refreshSessionState();
+    void notifyDaemon();
 
     RimeEngine m_engine;
     TextBuffer m_text;

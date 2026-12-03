@@ -21,6 +21,8 @@ description: 協助開發、除錯與維護以 Go + librime 實作、支援 Wayl
    - `internal/backend` 負責協定事件收發與文字上屏／組字更新。
    - `internal/quickshell` 負責將組字區與候選字格式化為 JSON，供 Quickshell bar widget 以 `FileView` 監看。
    - `internal/fcitx` 提供 `org.fcitx.Fcitx.Controller1` D-Bus 介面，讓 Quickshell 內建的鍵盤配置小工具顯示目前 Rime 方案。
+   - `internal/control` 提供 `org.omarchy.Rime` D-Bus 介面：主控台「重新部署」後以
+     `omarchy-rime --redeploy` 通知守護程式呼叫 `Engine.Reload()`，兩邊狀態才會一致。
 2. **cgo 生命週期與記憶體安全**：
    - 凡透過 `C.CString` 配置的字串，使用完畢後必須 `defer C.free(unsafe.Pointer(...))`。
    - 呼叫 `RimeGetCommit` 或 `RimeGetContext` 後，必須確保呼叫 `RimeFreeCommit` 或 `RimeFreeContext`。
@@ -51,4 +53,6 @@ description: 協助開發、除錯與維護以 Go + librime 實作、支援 Wayl
   - 測試中英切換、組字預覽（`preedit`）、候選字選字與上屏（`commit`）。
   - 測試 Quickshell 狀態 JSON 是否合法（`text`、`alt`、`tooltip`、`class`、`preedit`、`candidates`、`schema`）。
   - 以 `busctl --user call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1 CurrentInputMethodInfo` 確認 D-Bus controller。
+  - 更新 Quickshell 外掛後要重跑 `omarchy-rime-quickshell`：shell 以檔案 URL 快取元件，
+    安裝腳本會換到新的內容雜湊目錄，Quickshell 才會載入新程式。
   - 長時間連續打字後觀察記憶體占用是否穩定無洩漏。
