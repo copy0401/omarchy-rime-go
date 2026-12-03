@@ -76,15 +76,21 @@ void Backend::refresh() {
 
         m_candidates.clear();
         QStringList candidateTexts;
+        QStringList candidateLabels;
         for (const auto &candidate : snapshot.candidates) {
             QVariantMap item;
             item.insert("text", candidate.text);
             item.insert("comment", candidate.comment);
             item.insert("label", candidate.label);
             m_candidates.append(item);
-            if (!candidate.text.isEmpty())
+            if (!candidate.text.isEmpty()) {
                 candidateTexts.append(candidate.text);
+                candidateLabels.append(candidate.label);
+            }
         }
+        m_pageSize = snapshot.pageSize;
+        m_pageNo = snapshot.pageNo;
+        m_isLastPage = snapshot.isLastPage;
 
         // Rime normally reports the loaded schema in its status; fall back to
         // the schema list if an older build leaves it empty.
@@ -99,7 +105,9 @@ void Backend::refresh() {
             }
         }
 
-        m_statusJson = Quickshell::makeState(true, m_asciiMode, m_preedit, candidateTexts, m_highlighted, m_schemaName);
+        m_statusJson = Quickshell::makeState(true, m_asciiMode, m_preedit, candidateTexts,
+                                             candidateLabels, m_highlighted, m_pageSize,
+                                             m_pageNo, m_isLastPage, m_schemaName);
         if (m_statusEnabled)
             publishStatus();
     } else {
@@ -109,9 +117,12 @@ void Backend::refresh() {
         m_asciiMode = false;
         m_candidates.clear();
         m_highlighted = 0;
+        m_pageSize = 0;
+        m_pageNo = 0;
+        m_isLastPage = false;
         m_currentSchemaId.clear();
         m_schemaName.clear();
-        m_statusJson = Quickshell::makeState(false, false, {}, {}, 0, {});
+        m_statusJson = Quickshell::makeState(false, false, {}, {}, {}, 0, 0, 0, false, {});
     }
     emit stateChanged();
 }

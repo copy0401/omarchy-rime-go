@@ -112,6 +112,9 @@ private:
     bool m_composing = false;
     QVariantList m_candidates;
     int m_highlighted = 0;
+    int m_pageSize = 0;
+    int m_pageNo = 0;
+    bool m_isLastPage = false;
     bool m_asciiMode = false;
     bool m_fullShape = false;
     bool m_simplified = false;

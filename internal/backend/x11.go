@@ -37,12 +37,13 @@ type X11Backend struct {
 	stopped  chan struct{}
 	stopOnce sync.Once
 
-	mu          sync.Mutex
-	active      bool
-	havePreedit bool
-	swallowKey  uint32
-	haveSwallow bool
-	schemaName  string
+	mu            sync.Mutex
+	active        bool
+	havePreedit   bool
+	swallowKey    uint32
+	haveSwallow   bool
+	schemaName    string
+	pendingCommit string
 }
 
 // The protocol callbacks are plain C functions, so the backend instance is
@@ -107,12 +108,43 @@ func (b *X11Backend) loop() {
 		default:
 		}
 
+		// Commits that did not originate from a key event (a candidate
+		// clicked in the Quickshell bar) are queued by CommitText and sent
+		// here: the X connection is used by this loop only.
+		b.sendPendingCommit()
+
 		ready := C.omarchy_x11_poll(b.x11, 100)
 		if ready < 0 {
 			log.Println("X11: the connection to the X server was lost")
 			return
 		}
 	}
+}
+
+// sendPendingCommit delivers a queued commit to the client that holds the XIM
+// focus.  It runs on the event loop goroutine only.
+func (b *X11Backend) sendPendingCommit() {
+	b.mu.Lock()
+	text := b.pendingCommit
+	b.pendingCommit = ""
+	b.mu.Unlock()
+
+	if text == "" || b.x11 == nil {
+		return
+	}
+
+	c := C.CString(text)
+	C.omarchy_x11_commit(b.x11, c)
+	C.free(unsafe.Pointer(c))
+}
+
+// CommitText queues text for the client that holds the XIM focus.  Used for
+// commits that did not come from a key event, e.g. a candidate clicked in the
+// Quickshell bar; the event loop sends it within 100 ms.
+func (b *X11Backend) CommitText(text string) {
+	b.mu.Lock()
+	b.pendingCommit = text
+	b.mu.Unlock()
 }
 
 // Stop tears the X11 connection down.

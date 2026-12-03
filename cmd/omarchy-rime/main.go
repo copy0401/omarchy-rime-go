@@ -33,6 +33,8 @@ func main() {
 		showVersion   = flag.Bool("version", false, "Show version and exit")
 		redeployOnly  = flag.Bool("redeploy", false, "Ask the running daemon to redeploy and exit")
 		redeployFrom  = flag.String("from", "", "Directory whose configuration the daemon adopts before redeploying (with --redeploy)")
+		selectIndex   = flag.Int("select", -1, "Commit the candidate at this 0-based index on the current page and exit")
+		pageTurn      = flag.String("page", "", "Turn the candidate page (\"next\" or \"back\") and exit")
 		sharedDir     = flag.String("shared-dir", "/usr/share/rime-data", "Rime shared data directory")
 		userDir       = flag.String("user-dir", "", "Rime user data directory (default: ~/.local/share/omarchy-rime/rime)")
 		statePath     = flag.String("state-path", quickshell.DefaultPath(), "Quickshell state file path")
@@ -70,12 +72,29 @@ func main() {
 
 	// The console deployed new Rime data in its own process and asks the
 	// running daemon to do the same.  This has to happen before the instance
-	// lock: the daemon holds it.
-	if *redeployOnly {
+	// lock: the daemon holds it.  The bar widget uses --select and --page for
+	// candidate clicks and the mouse wheel.
+	if *redeployOnly || *selectIndex >= 0 || *pageTurn != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		if err := control.Redeploy(ctx, *redeployFrom); err != nil {
-			log.Fatalf("Redeploy failed: %v", err)
+
+		if *redeployOnly {
+			if err := control.Redeploy(ctx, *redeployFrom); err != nil {
+				log.Fatalf("Redeploy failed: %v", err)
+			}
+		}
+		if *selectIndex >= 0 {
+			if err := control.SelectCandidate(ctx, *selectIndex); err != nil {
+				log.Fatalf("Select failed: %v", err)
+			}
+		}
+		if *pageTurn != "" {
+			if *pageTurn != "next" && *pageTurn != "back" {
+				log.Fatalf("--page must be \"next\" or \"back\", got %q", *pageTurn)
+			}
+			if err := control.ChangePage(ctx, *pageTurn == "back"); err != nil {
+				log.Fatalf("Page failed: %v", err)
+			}
 		}
 		return
 	}
@@ -204,27 +223,49 @@ func main() {
 	// console and the daemon keep separate user directories (two librime
 	// processes cannot share a userdb), so the console's directory is the
 	// configuration source: its files are synced over before the deployment.
-	controlService := control.NewService(func(from string) error {
-		log.Printf("Redeploy requested by the console")
-		if from != "" {
-			copied, err := configsync.Sync(from, *userDir)
-			if err != nil {
-				log.Printf("Warning: Redeploy failed to sync the configuration: %v", err)
+	// The same interface carries the bar widget's candidate clicks and the
+	// mouse wheel paging.
+	controlService := control.NewService(control.Handlers{
+		Redeploy: func(from string) error {
+			log.Printf("Redeploy requested by the console")
+			if from != "" {
+				copied, err := configsync.Sync(from, *userDir)
+				if err != nil {
+					log.Printf("Warning: Redeploy failed to sync the configuration: %v", err)
+					return err
+				}
+				if copied > 0 {
+					log.Printf("Adopted %d configuration file(s) from %s", copied, from)
+				}
+			}
+			if err := engine.Reload(); err != nil {
+				log.Printf("Warning: Redeploy failed: %v", err)
 				return err
 			}
-			if copied > 0 {
-				log.Printf("Adopted %d configuration file(s) from %s", copied, from)
+			if controller != nil {
+				controller.InvalidateSchemas()
 			}
-		}
-		if err := engine.Reload(); err != nil {
-			log.Printf("Warning: Redeploy failed: %v", err)
-			return err
-		}
-		if controller != nil {
-			controller.InvalidateSchemas()
-		}
-		log.Printf("Redeploy finished")
-		return nil
+			log.Printf("Redeploy finished")
+			return nil
+		},
+		SelectCandidate: func(index int) error {
+			commit, err := engine.SelectCandidate(index)
+			if err != nil {
+				return err
+			}
+			if commit != "" {
+				if wlBackend != nil {
+					wlBackend.CommitText(commit)
+				}
+				if x11Backend != nil {
+					x11Backend.CommitText(commit)
+				}
+			}
+			return nil
+		},
+		ChangePage: func(back bool) error {
+			return engine.ChangePage(back)
+		},
 	})
 	if err := controlService.Serve(ctx, control.BusName); err != nil {
 		if errors.Is(err, control.ErrNameTaken) {
@@ -268,7 +309,7 @@ func main() {
 					available = x11Backend != nil && x11Backend.IsAvailable()
 				}
 				if !available {
-					_ = wb.Write(quickshell.BuildState(false, false, "", nil, 0, ""))
+					_ = wb.Write(quickshell.BuildState(false, false, "", quickshell.Menu{}, ""))
 					continue
 				}
 
@@ -282,15 +323,25 @@ func main() {
 				}
 
 				preedit := ""
-				candidates := []string{}
+				menu := quickshell.Menu{}
 				if ctx != nil {
 					preedit = ctx.Composition.Preedit
 					if len(ctx.Menu.Candidates) > 0 {
-						candidates = make([]string, len(ctx.Menu.Candidates))
+						menu.Candidates = make([]string, len(ctx.Menu.Candidates))
+						menu.SelectLabels = make([]string, len(ctx.Menu.Candidates))
 						for i, c := range ctx.Menu.Candidates {
-							candidates[i] = c.Text
+							menu.Candidates[i] = c.Text
+							label := ""
+							if i < len(ctx.Menu.SelectLabels) {
+								label = ctx.Menu.SelectLabels[i]
+							}
+							menu.SelectLabels[i] = label
 						}
 					}
+					menu.Highlight = ctx.Menu.Highlighted
+					menu.PageSize = ctx.Menu.PageSize
+					menu.PageNo = ctx.Menu.PageNo
+					menu.IsLastPage = ctx.Menu.IsLastPage
 				}
 
 				asciiMode := status.IsASCIIMode
@@ -303,17 +354,11 @@ func main() {
 					x11Backend.SetSchemaName(schemaName)
 				}
 
-				highlight := 0
-				if ctx != nil {
-					highlight = ctx.Menu.Highlighted
-				}
-
 				_ = wb.Write(quickshell.BuildState(
 					true,
 					asciiMode,
 					preedit,
-					candidates,
-					highlight,
+					menu,
 					schemaName,
 				))
 			case <-ctx.Done():
@@ -341,7 +386,7 @@ func main() {
 	}
 
 	// Mark the state as unavailable for the Quickshell widget.
-	_ = wb.Write(quickshell.BuildState(false, false, "", nil, 0, ""))
+	_ = wb.Write(quickshell.BuildState(false, false, "", quickshell.Menu{}, ""))
 
 	log.Println("Goodbye!")
 }

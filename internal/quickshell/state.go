@@ -9,6 +9,7 @@ package quickshell
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -28,9 +29,27 @@ type State struct {
 	Candidates []string `json:"candidates,omitempty"`
 	// Highlight is the 0-based index of the candidate the engine has
 	// selected (space would commit it); the widget marks it in the bar.
-	Highlight int    `json:"highlight,omitempty"`
-	Schema    string `json:"schema,omitempty"`
-	ASCII     bool   `json:"ascii,omitempty"`
+	Highlight int `json:"highlight,omitempty"`
+	// SelectLabels are the per-candidate selection labels from the engine
+	// (digits, or the schema's alternative select keys), PageSize is the
+	// configured candidates per page, and Page/LastPage describe the
+	// position in the candidate list for the paging indicator.
+	SelectLabels []string `json:"selectLabels,omitempty"`
+	PageSize     int      `json:"pageSize,omitempty"`
+	Page         int      `json:"page,omitempty"`
+	LastPage     bool     `json:"lastPage,omitempty"`
+	Schema       string   `json:"schema,omitempty"`
+	ASCII        bool     `json:"ascii,omitempty"`
+}
+
+// Menu carries the candidate page the widget renders.
+type Menu struct {
+	Candidates   []string
+	Highlight    int
+	SelectLabels []string
+	PageSize     int
+	PageNo       int
+	IsLastPage   bool
 }
 
 // Writer manages the state file.
@@ -86,19 +105,30 @@ func (w *Writer) Write(state State) error {
 	return nil
 }
 
-// BuildState creates a State from the current Rime context.  highlight is the
-// 0-based index of the candidate the engine has selected on the current page.
-func BuildState(ready bool, asciiMode bool, preedit string, candidates []string, highlight int, schemaName string) State {
+// BuildState creates a State from the current Rime context.  menu carries the
+// candidate page: its Highlight is the 0-based index of the candidate the
+// engine has selected on the current page.
+func BuildState(ready bool, asciiMode bool, preedit string, menu Menu, schemaName string) State {
 	state := State{
-		Preedit:    preedit,
-		Candidates: candidates,
-		Highlight:  highlight,
-		Schema:     schemaName,
-		ASCII:      asciiMode,
+		Preedit:      preedit,
+		Candidates:   menu.Candidates,
+		Highlight:    menu.Highlight,
+		SelectLabels: menu.SelectLabels,
+		PageSize:     menu.PageSize,
+		Schema:       schemaName,
+		ASCII:        asciiMode,
 	}
 
-	if highlight >= len(candidates) {
+	if menu.Highlight >= len(menu.Candidates) {
 		state.Highlight = 0
+	}
+	if state.PageSize <= 0 {
+		state.PageSize = 0
+	}
+	// The page number is only meaningful while there is something to page.
+	if len(menu.Candidates) > 0 && state.PageSize > 0 {
+		state.Page = menu.PageNo + 1
+		state.LastPage = menu.IsLastPage
 	}
 
 	switch {
@@ -119,9 +149,12 @@ func BuildState(ready bool, asciiMode bool, preedit string, candidates []string,
 	default:
 		state.Text = "中 " + preedit
 		state.Class = "composing"
-		state.Tooltip = "Candidates: " + joinCandidates(candidates)
-		if len(candidates) > 0 {
-			state.Alt = candidates[0]
+		state.Tooltip = "Candidates: " + joinCandidates(menu.Candidates)
+		if len(menu.Candidates) > 0 {
+			state.Alt = menu.Candidates[0]
+		}
+		if state.PageSize > 0 && !(menu.PageNo == 0 && menu.IsLastPage) {
+			state.Tooltip += fmt.Sprintf("\nPage: %d", state.Page)
 		}
 		if schemaName != "" {
 			state.Tooltip += "\nSchema: " + schemaName

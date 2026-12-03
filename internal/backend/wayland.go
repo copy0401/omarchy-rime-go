@@ -33,13 +33,14 @@ type WaylandBackend struct {
 	stopped  chan struct{}
 	stopOnce sync.Once
 
-	mu          sync.Mutex
-	active      bool
-	havePreedit bool
-	swallowKey  uint32
-	haveSwallow bool
-	schemaName  string
-	unavailable bool
+	mu            sync.Mutex
+	active        bool
+	havePreedit   bool
+	swallowKey    uint32
+	haveSwallow   bool
+	schemaName    string
+	unavailable   bool
+	pendingCommit string
 }
 
 // The protocol callbacks are plain C functions, so the backend instance is
@@ -112,6 +113,12 @@ func (b *WaylandBackend) loop() {
 		default:
 		}
 
+		// Commits that did not originate from a key event (a candidate
+		// clicked in the Quickshell bar) are queued by CommitText and sent
+		// here: libwayland is not thread-safe, so only this loop may talk
+		// to the compositor.
+		b.sendPendingCommit()
+
 		// Make sure every request reached the compositor.
 		C.omarchy_im_flush(b.im)
 
@@ -124,6 +131,43 @@ func (b *WaylandBackend) loop() {
 			continue
 		}
 	}
+}
+
+// sendPendingCommit delivers a queued commit to the focused client.  It runs
+// on the event loop goroutine only.
+func (b *WaylandBackend) sendPendingCommit() {
+	b.mu.Lock()
+	text := b.pendingCommit
+	b.pendingCommit = ""
+	active := b.active
+	havePreedit := b.havePreedit
+	b.havePreedit = false
+	b.mu.Unlock()
+
+	if text == "" || b.im == nil || !active {
+		return
+	}
+
+	if havePreedit {
+		empty := C.CString("")
+		C.omarchy_im_set_preedit(b.im, empty, 0, 0)
+		C.free(unsafe.Pointer(empty))
+	}
+
+	c := C.CString(text)
+	C.omarchy_im_commit_text(b.im, c)
+	C.free(unsafe.Pointer(c))
+	C.omarchy_im_flush(b.im)
+}
+
+// CommitText queues text for the client that currently has the text input
+// enabled.  Used for commits that did not come from a key event, e.g. a
+// candidate clicked in the Quickshell bar; the event loop sends it within
+// 100 ms.  When no client holds the text input, the text is dropped.
+func (b *WaylandBackend) CommitText(text string) {
+	b.mu.Lock()
+	b.pendingCommit = text
+	b.mu.Unlock()
 }
 
 // Stop tears the Wayland connection down.

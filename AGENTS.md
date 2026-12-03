@@ -35,6 +35,9 @@
   - `--redeploy` 要求執行中的守護程式重新部署並結束（主控台「重新部署」按鈕使用）
   - `--from <dir>` 與 `--redeploy` 併用：先把 `<dir>` 的設定檔同步進守護程式的
     使用者目錄（`internal/configsync`，較新者勝、不刪檔），再重新部署
+  - `--select <n>` 提交目前頁第 n 個候選並結束（列上點擊候選使用；
+    上屏文字經 `CommitText` 送給聚焦客戶端，Wayland/X11 都要排隊到事件迴圈送出）
+  - `--page next|back` 翻候選頁並結束（列上滾輪換頁使用；沒有組字時是 no-op）
   - `--wayland` / `--x11` 啟用或停用個別後端
   - `--foreground` 前景執行（預設為守護程式模式）
 - 診斷：`OMARCHY_RIME_DEBUG=1` 會印出按鍵、組字與 XIM 訊息
@@ -110,12 +113,15 @@ omarchy-rime-go/
    兩個目錄不能合併——兩個 librime 行程不能共用 userdb——所以「設定檔同步」是唯一
    讓兩邊一致的方式；`*.userdb/`、`user.yaml`、`installation.yaml`、`sync/`、`build/`
    是各目錄自己的狀態，同步時必須略過。
-12. **fcitx5 的 unit 是 `Restart=always`**：只 `disable` 不夠，它每兩秒重啟一次，
+12. **libwayland / Xlib 連線只有事件迴圈能碰**：`omarchy_im_*`、`omarchy_x11_*` 的
+    呼叫都在後端的 poll 迴圈 goroutine 上。需要從外面（D-Bus handler）送資料時，
+    排入 backend 的佇列（`CommitText`），由迴圈下一輪送出（≤100 ms），不可直接跨執行緒呼叫。
+13. **fcitx5 的 unit 是 `Restart=always`**：只 `disable` 不夠，它每兩秒重啟一次，
    會在守護程式重啟的空檔把 Wayland 席位搶走（實測發生過）。`takeover.sh` 必須
    `mask` 該 unit 並把 `~/.config/autostart/org.fcitx.Fcitx5.desktop` 覆寫成
    `Hidden=true`；`restore-fcitx5.sh` 負責 unmask 與移除覆寫。席位被搶時守護程式
    退避重試，並把狀態檔寫成 `class: "error"`，讓列上小工具隱藏而不是顯示過期內容。
-13. **Quickshell 外掛更新要換 URL**：shell 以檔案 URL 快取已載入的元件，這個 Qt
+14. **Quickshell 外掛更新要換 URL**：shell 以檔案 URL 快取已載入的元件，這個 Qt
    版本沒有 `Qt.clearComponentCache()`（實測 `typeof Qt.clearComponentCache === "undefined"`），
    覆寫 `BarWidget.qml` 不會讓新程式上列，改檔名也會因 Quickshell 的目錄快取報
    `File name case mismatch`。`scripts/install-quickshell-widget.sh` 因此把外掛裝到
@@ -156,6 +162,10 @@ omarchy-rime-go/
       改主控台的 `default.yaml` 後列上方案清單立即改變
 - [x] `omarchy-rime --redeploy` 會讓守護程式重新部署；移除方案後列上清單與 session 立即更新
 - [x] 候選字固定顯示在列上小工具（「中 ni hao │ 1 你好  2 妳好…」），即時鍵入即時更新
+- [x] 列上高亮：被選中的候選字用主題強調色＋底線（不用粗體），顯示方案的選字標籤
+      （`alternative_select_keys` 時為 a s d f…）與 `‹N›` 換頁指示
+- [x] `omarchy-rime --select <n>` 點擊候選直接上屏、`--page next|back` 滾輪換頁
+      （沒有組字時 `--page` 是 no-op）
 - [x] fcitx5 搶走席位或守護程式停止時小工具隱藏（`class: "error"`），恢復後重現
 - [x] `takeover.sh` mask fcitx5 後，fcitx5 不再每兩秒重啟搶席位
 - [ ] 登出／重新登入後確認 X11 環境變數與列上狀態（environment.d 只對新 session 生效）

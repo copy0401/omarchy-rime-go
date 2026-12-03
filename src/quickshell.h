@@ -10,7 +10,8 @@ namespace Quickshell {
 
 QString defaultPath();
 QString makeState(bool ready, bool asciiMode, const QString &preedit,
-                  const QStringList &candidates, int highlighted,
+                  const QStringList &candidates, const QStringList &selectLabels,
+                  int highlighted, int pageSize, int pageNo, bool isLastPage,
                   const QString &schemaName);
 bool write(const QString &path, const QString &json, QString *error = nullptr);
 

@@ -21,7 +21,8 @@ QString defaultPath() {
 }
 
 QString makeState(bool ready, bool asciiMode, const QString &preedit,
-                  const QStringList &candidates, int highlighted,
+                  const QStringList &candidates, const QStringList &selectLabels,
+                  int highlighted, int pageSize, int pageNo, bool isLastPage,
                   const QString &schemaName) {
     QJsonObject state;
     QString text;
@@ -64,6 +65,19 @@ QString makeState(bool ready, bool asciiMode, const QString &preedit,
         state.insert(QStringLiteral("highlight"),
                      highlighted >= 0 && highlighted < candidates.size()
                          ? highlighted : 0);
+        // The engine's selection labels (digits, or the schema's alternative
+        // select keys) and the page position for the paging indicator.
+        if (!selectLabels.isEmpty()) {
+            QJsonArray labels;
+            for (const auto &label : selectLabels)
+                labels.append(label);
+            state.insert(QStringLiteral("selectLabels"), labels);
+        }
+        if (pageSize > 0) {
+            state.insert(QStringLiteral("pageSize"), pageSize);
+            state.insert(QStringLiteral("page"), pageNo + 1);
+            state.insert(QStringLiteral("lastPage"), isLastPage);
+        }
     }
     if (!schemaName.isEmpty())
         state.insert(QStringLiteral("schema"), schemaName);

@@ -37,7 +37,8 @@ description: 協助開發、除錯與維護以 Go + librime 實作、支援 Wayl
 ### 1. 調整按鍵處理或候選字輸出
 1. 確認按鍵 keysym 與修飾鍵（Shift、Ctrl、Alt、Release 旗標）如何映射到 `librime` 的 `process_key` 參數。
 2. 取得 `commit`、`preedit` 與 `candidates`（含 `highlighted_candidate_index`）。
-3. 更新 Quickshell 狀態 JSON（建議僅在有組字或候選字時顯示候選字列，避免狀態列擁擠）；Quickshell 以 `FileView` 監看檔案，不需要 real-time signal。
+3. 更新 Quickshell 狀態 JSON（`candidates`、`highlight`、`selectLabels`、`pageSize`、`page`、`lastPage` 都要帶，列上小工具靠它們標記選中候選與換頁）；Quickshell 以 `FileView` 監看檔案，不需要 real-time signal。
+4. 列上互動走 `org.omarchy.Rime`：`--select <n>`（點擊候選上屏）、`--page next|back`（滾輪換頁）。跨執行緒不可直接呼叫 `omarchy_im_*` / `omarchy_x11_*`，要經過 backend 的 `CommitText` 佇列由事件迴圈送出。
 
 ### 2. 調整 Wayland 後端
 - 檢查 `zwp_input_method_v2` 的 `activate` / `deactivate` / `done` 序號（`serial`）同步邏輯。

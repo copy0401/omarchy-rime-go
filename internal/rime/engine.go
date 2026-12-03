@@ -102,6 +102,16 @@ static Bool api_select_schema(RimeApi* api, RimeSessionId session_id, const char
     return False;
 }
 
+static Bool api_select_candidate_on_current_page(RimeApi* api, RimeSessionId session_id, size_t index) {
+    if (api && api->select_candidate_on_current_page) return api->select_candidate_on_current_page(session_id, index);
+    return False;
+}
+
+static Bool api_change_page(RimeApi* api, RimeSessionId session_id, Bool backward) {
+    if (api && api->change_page) return api->change_page(session_id, backward);
+    return False;
+}
+
 static void api_set_option(RimeApi* api, RimeSessionId session_id, const char* option, Bool value) {
     if (api && api->set_option) api->set_option(session_id, option, value);
 }
@@ -385,6 +395,90 @@ func (e *Engine) GetContext() (*Context, error) {
 	}
 
 	return e.getContext()
+}
+
+// cBool converts a Go bool to the librime Bool type.
+func cBool(value bool) C.Bool {
+	if value {
+		return C.Bool(1)
+	}
+	return C.Bool(0)
+}
+
+// SelectCandidate picks the candidate at index (0-based) on the current page,
+// as if the user had pressed its selection key.  When the selection completes
+// the composition, the returned text has to be committed to the focused
+// client; an empty string means the composition is still open.
+//
+// This is how the Quickshell bar widget commits a candidate that was clicked.
+func (e *Engine) SelectCandidate(index int) (string, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if !e.initialized {
+		return "", errors.New("engine not initialized")
+	}
+	if e.sessionID == 0 {
+		return "", errors.New("no active session")
+	}
+	if index < 0 {
+		return "", fmt.Errorf("invalid candidate index %d", index)
+	}
+
+	if C.api_select_candidate_on_current_page(e.api, e.sessionID, C.size_t(index)) == 0 {
+		return "", fmt.Errorf("failed to select candidate %d", index)
+	}
+	return e.takeCommit()
+}
+
+// ChangePage turns the candidate page, as if the user had pressed PageDown
+// (or PageUp for backward).
+func (e *Engine) ChangePage(backward bool) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if !e.initialized {
+		return errors.New("engine not initialized")
+	}
+	if e.sessionID == 0 {
+		return errors.New("no active session")
+	}
+
+	// Wheeling an empty page is a no-op, not an error: the bar sends the
+	// wheel event without knowing whether anything is being composed.
+	if status, err := e.getStatus(); err == nil && !status.IsComposing {
+		return nil
+	}
+
+	if C.api_change_page(e.api, e.sessionID, cBool(backward)) != 0 {
+		return nil
+	}
+
+	// Older librime builds have no change_page; the page keys do the same.
+	key := C.uint(0xFF56)
+	if backward {
+		key = C.uint(0xFF55)
+	}
+	if C.api_process_key(e.api, e.sessionID, C.int(key), 0) == 0 {
+		return fmt.Errorf("failed to change page (backward = %v)", backward)
+	}
+	return nil
+}
+
+// takeCommit drains the commit text of the session (must hold lock).
+func (e *Engine) takeCommit() (string, error) {
+	var commit C.RimeCommit
+	C.rime_struct_init_commit(&commit)
+
+	if C.api_get_commit(e.api, e.sessionID, &commit) == 0 {
+		return "", nil
+	}
+	defer C.api_free_commit(e.api, &commit)
+
+	if commit.text == nil {
+		return "", nil
+	}
+	return C.GoString(commit.text), nil
 }
 
 // TakeCommit returns the text that the engine committed since the last

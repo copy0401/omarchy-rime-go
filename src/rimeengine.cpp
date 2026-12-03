@@ -137,6 +137,9 @@ RimeEngine::Snapshot RimeEngine::snapshot() const {
         result.caretPos = context.composition.cursor_pos;
         result.composing = !result.preedit.isEmpty();
         result.highlighted = context.menu.highlighted_candidate_index;
+        result.pageSize = context.menu.page_size;
+        result.pageNo = context.menu.page_no;
+        result.isLastPage = context.menu.is_last_page;
         for (int i = 0; i < context.menu.num_candidates; ++i) {
             const auto &candidate = context.menu.candidates[i];
             Candidate item;
@@ -146,6 +149,7 @@ RimeEngine::Snapshot RimeEngine::snapshot() const {
                        ? QString::fromUtf8(context.select_labels[i])
                        : QString::number(i + 1);
             result.candidates.append(item);
+            result.selectLabels.append(item.label);
         }
         m_api->free_context(&context);
     }

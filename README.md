@@ -132,10 +132,18 @@ Omarchy v4 的列由 Quickshell 繪製，沒有 Waybar 的 `custom` 模組協定
    `Super + Shift + I` 也會切換 Rime 方案，不需要修改 Omarchy 的 shell。
 2. **Rime 組字小工具**：`configs/quickshell/org.omarchy.rime` 是標準的 Quickshell
    bar-widget 外掛，以 `FileView` 監看 `/dev/shm/omarchy-rime-go-bar.json`。
-   這個小工具就是輸入法的候選字視窗：候選字固定顯示在列上
-   （「中 ni hao │ 1 你好  2 妳好  3 逆號…」，數字對應選字鍵），
-   不使用游標旁的浮動視窗；閒置時顯示「中」，ASCII 模式顯示「A」，
-   守護程式不是目前的輸入法（例如 fcitx5 搶走席位）時整個隱藏。
+   這個小工具就是輸入法的候選字視窗：候選字固定顯示在列上，不使用游標旁的
+   浮動視窗。行為跟著方案走：
+   - 選字標籤用引擎回報的 `select_labels`——預設是 `1 2 3…`，方案設了
+     `menu/alternative_select_keys` 時顯示那些鍵（如 `a s d f g`），
+     每頁候選數用方案的 `menu/page_size`
+   - 被選中的候選字（space 會上屏的那個）以主題強調色加**底線**標記，
+     不用粗體；隨選字、換頁、方向鍵即時移動
+   - 換頁指示 `‹N›` 只在有多頁時出現
+   - 滑鼠：**點擊候選字直接上屏**、**滾輪換頁**（列上即可翻頁）、
+     badge 的**右鍵**開啟主控台（左鍵不做事，避免誤開視窗）
+   - 閒置時顯示「中」，ASCII 模式顯示「A」；守護程式不是目前的輸入法
+     （例如 fcitx5 搶走席位）時整個隱藏
 
 安裝到使用者的 shell：
 

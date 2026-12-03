@@ -27,6 +27,10 @@ public:
         int caretPos = 0;
         QList<Candidate> candidates;
         int highlighted = 0;
+        QStringList selectLabels;
+        int pageSize = 0;
+        int pageNo = 0;
+        bool isLastPage = false;
         bool composing = false;
         bool asciiMode = false;
         bool fullShape = false;

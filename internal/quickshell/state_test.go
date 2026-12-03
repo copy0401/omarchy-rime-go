@@ -4,12 +4,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
 
 func TestBuildStateNotReady(t *testing.T) {
-	state := BuildState(false, false, "", nil, 0, "")
+	state := BuildState(false, false, "", Menu{}, "")
 
 	if state.Text != "…" {
 		t.Errorf("Text = %q, want %q", state.Text, "…")
@@ -20,7 +21,7 @@ func TestBuildStateNotReady(t *testing.T) {
 }
 
 func TestBuildStateASCII(t *testing.T) {
-	state := BuildState(true, true, "", nil, 0, "luna_pinyin")
+	state := BuildState(true, true, "", Menu{}, "luna_pinyin")
 
 	if state.Text != "A" {
 		t.Errorf("Text = %q, want %q", state.Text, "A")
@@ -34,7 +35,7 @@ func TestBuildStateASCII(t *testing.T) {
 }
 
 func TestBuildStateIdle(t *testing.T) {
-	state := BuildState(true, false, "", nil, 0, "luna_pinyin")
+	state := BuildState(true, false, "", Menu{}, "luna_pinyin")
 
 	if state.Text != "中" {
 		t.Errorf("Text = %q, want %q", state.Text, "中")
@@ -48,7 +49,7 @@ func TestBuildStateIdle(t *testing.T) {
 }
 
 func TestBuildStateComposing(t *testing.T) {
-	state := BuildState(true, false, "ni", []string{"你好", "妳好", "逆號"}, 0, "luna_pinyin")
+	state := BuildState(true, false, "ni", Menu{Candidates: []string{"你好", "妳好", "逆號"}}, "luna_pinyin")
 
 	if state.Text != "中 ni" {
 		t.Errorf("Text = %q, want %q", state.Text, "中 ni")
@@ -65,7 +66,7 @@ func TestBuildStateComposing(t *testing.T) {
 }
 
 func TestBuildStateComposingWithoutCandidates(t *testing.T) {
-	state := BuildState(true, false, "ni", nil, 0, "luna_pinyin")
+	state := BuildState(true, false, "ni", Menu{}, "luna_pinyin")
 
 	if state.Alt != "" {
 		t.Errorf("Alt = %q, want an empty string", state.Alt)
@@ -94,15 +95,53 @@ func TestJoinCandidates(t *testing.T) {
 }
 
 func TestBuildStateHighlight(t *testing.T) {
-	state := BuildState(true, false, "ni", []string{"你好", "妳好"}, 1, "luna_pinyin")
+	state := BuildState(true, false, "ni", Menu{Candidates: []string{"你好", "妳好"}, Highlight: 1}, "luna_pinyin")
 	if state.Highlight != 1 {
 		t.Fatalf("Highlight = %d, want 1", state.Highlight)
 	}
 
 	// A highlight outside the page falls back to the first candidate.
-	state = BuildState(true, false, "ni", []string{"你好"}, 3, "luna_pinyin")
+	state = BuildState(true, false, "ni", Menu{Candidates: []string{"你好"}, Highlight: 3}, "luna_pinyin")
 	if state.Highlight != 0 {
 		t.Fatalf("Highlight = %d, want 0", state.Highlight)
+	}
+}
+
+func TestBuildStateMenuDetails(t *testing.T) {
+	menu := Menu{
+		Candidates:   []string{"你好", "妳好", "你"},
+		Highlight:    2,
+		SelectLabels: []string{"a", "s", "d"},
+		PageSize:     5,
+		PageNo:       1,
+	}
+	state := BuildState(true, false, "ni", menu, "luna_pinyin")
+
+	if len(state.SelectLabels) != 3 || state.SelectLabels[1] != "s" {
+		t.Fatalf("SelectLabels = %v, want a s d", state.SelectLabels)
+	}
+	if state.PageSize != 5 {
+		t.Fatalf("PageSize = %d, want 5", state.PageSize)
+	}
+	if state.Page != 2 {
+		t.Fatalf("Page = %d, want 2", state.Page)
+	}
+	if state.LastPage {
+		t.Fatal("LastPage = true, want false")
+	}
+	if !strings.Contains(state.Tooltip, "Page: 2") {
+		t.Fatalf("Tooltip = %q, want a page indicator", state.Tooltip)
+	}
+
+	// A single page does not advertise paging.
+	menu.PageNo = 0
+	menu.IsLastPage = true
+	state = BuildState(true, false, "ni", menu, "luna_pinyin")
+	if state.Page != 1 || state.LastPage != true {
+		t.Fatalf("Page/LastPage = %d/%v, want 1/true", state.Page, state.LastPage)
+	}
+	if strings.Contains(state.Tooltip, "Page:") {
+		t.Fatalf("Tooltip = %q, want no page indicator", state.Tooltip)
 	}
 }
 
@@ -114,7 +153,7 @@ func TestWriteProducesValidJSON(t *testing.T) {
 		t.Errorf("Path() = %q, want %q", w.Path(), path)
 	}
 
-	state := BuildState(true, false, "ni", []string{"你好"}, 0, "luna_pinyin")
+	state := BuildState(true, false, "ni", Menu{Candidates: []string{"你好"}}, "luna_pinyin")
 	if err := w.Write(state); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
@@ -139,7 +178,7 @@ func TestWriteProducesValidJSON(t *testing.T) {
 }
 
 func TestBuildStateCarriesCompositionFields(t *testing.T) {
-	state := BuildState(true, false, "ni", []string{"你好", "妳好"}, 0, "luna_pinyin")
+	state := BuildState(true, false, "ni", Menu{Candidates: []string{"你好", "妳好"}}, "luna_pinyin")
 
 	if state.Preedit != "ni" {
 		t.Errorf("Preedit = %q, want ni", state.Preedit)
@@ -158,7 +197,7 @@ func TestBuildStateCarriesCompositionFields(t *testing.T) {
 func TestWriteSkipsUnchangedState(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
 	w := NewWriter(path)
-	state := BuildState(true, false, "ni", []string{"你好"}, 0, "luna_pinyin")
+	state := BuildState(true, false, "ni", Menu{Candidates: []string{"你好"}}, "luna_pinyin")
 
 	if err := w.Write(state); err != nil {
 		t.Fatalf("Write: %v", err)

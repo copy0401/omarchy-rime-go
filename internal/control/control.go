@@ -34,15 +34,29 @@ var ErrNameTaken = errors.New("the omarchy-rime D-Bus name is already taken")
 
 // Service implements org.omarchy.Rime.
 type Service struct {
-	redeploy func(from string) error
+	redeploy        func(from string) error
+	selectCandidate func(index int) error
+	page            func(back bool) error
 }
 
-// NewService creates the control object.  redeploy is called on the D-Bus
-// dispatch goroutine, so it should be safe to call while input is being
-// processed.  from is the directory whose configuration the daemon should
-// adopt before it deploys ("" keeps the daemon directory as it is).
-func NewService(redeploy func(from string) error) *Service {
-	return &Service{redeploy: redeploy}
+// Handlers wire the control object to the running daemon.  Every field is
+// optional; a missing handler answers with a D-Bus error.
+type Handlers struct {
+	// Redeploy re-runs the deployment; from is the directory whose
+	// configuration the daemon should adopt first ("" keeps its own).
+	Redeploy func(from string) error
+	// SelectCandidate commits the candidate at index (0-based) on the
+	// current page, e.g. because the user clicked it in the bar.
+	SelectCandidate func(index int) error
+	// ChangePage turns the candidate page (backward = PageUp).
+	ChangePage func(back bool) error
+}
+
+// NewService creates the control object.  The handlers are called on the D-Bus
+// dispatch goroutine, so they should be safe to call while input is being
+// processed.
+func NewService(handlers Handlers) *Service {
+	return &Service{redeploy: handlers.Redeploy, selectCandidate: handlers.SelectCandidate, page: handlers.ChangePage}
 }
 
 // Redeploy runs the deployment again and reports whether it succeeded.
@@ -51,6 +65,28 @@ func (s *Service) Redeploy(from string) (bool, *dbus.Error) {
 		return false, dbus.MakeFailedError(errors.New("redeploy is not configured"))
 	}
 	if err := s.redeploy(from); err != nil {
+		return false, dbus.MakeFailedError(err)
+	}
+	return true, nil
+}
+
+// SelectCandidate commits the candidate the bar widget was clicked on.
+func (s *Service) SelectCandidate(index int) (bool, *dbus.Error) {
+	if s.selectCandidate == nil {
+		return false, dbus.MakeFailedError(errors.New("candidate selection is not configured"))
+	}
+	if err := s.selectCandidate(index); err != nil {
+		return false, dbus.MakeFailedError(err)
+	}
+	return true, nil
+}
+
+// ChangePage turns the candidate page (back = PageUp).
+func (s *Service) ChangePage(back bool) (bool, *dbus.Error) {
+	if s.page == nil {
+		return false, dbus.MakeFailedError(errors.New("paging is not configured"))
+	}
+	if err := s.page(back); err != nil {
 		return false, dbus.MakeFailedError(err)
 	}
 	return true, nil
@@ -114,5 +150,55 @@ func Redeploy(ctx context.Context, from string) error {
 	}
 
 	log.Printf("%s accepted the redeploy", BusName)
+	return nil
+}
+
+// SelectCandidate asks the running daemon to commit the candidate at index
+// (0-based) on the current page, e.g. for a click in the bar widget.
+func SelectCandidate(ctx context.Context, index int) error {
+	conn, err := dbus.SessionBus()
+	if err != nil {
+		return fmt.Errorf("connect to the session bus: %w", err)
+	}
+	defer conn.Close()
+
+	call := conn.Object(BusName, dbus.ObjectPath(ObjectPath)).
+		CallWithContext(ctx, Interface+".SelectCandidate", 0, index)
+	if call.Err != nil {
+		return fmt.Errorf("call SelectCandidate: %w", call.Err)
+	}
+
+	var ok bool
+	if err := call.Store(&ok); err != nil {
+		return fmt.Errorf("decode SelectCandidate reply: %w", err)
+	}
+	if !ok {
+		return fmt.Errorf("the daemon failed to select candidate %d", index)
+	}
+	return nil
+}
+
+// ChangePage asks the running daemon to turn the candidate page (back =
+// PageUp), e.g. for the mouse wheel over the bar widget.
+func ChangePage(ctx context.Context, back bool) error {
+	conn, err := dbus.SessionBus()
+	if err != nil {
+		return fmt.Errorf("connect to the session bus: %w", err)
+	}
+	defer conn.Close()
+
+	call := conn.Object(BusName, dbus.ObjectPath(ObjectPath)).
+		CallWithContext(ctx, Interface+".ChangePage", 0, back)
+	if call.Err != nil {
+		return fmt.Errorf("call ChangePage: %w", call.Err)
+	}
+
+	var ok bool
+	if err := call.Store(&ok); err != nil {
+		return fmt.Errorf("decode ChangePage reply: %w", err)
+	}
+	if !ok {
+		return errors.New("the daemon failed to change the page")
+	}
 	return nil
 }

@@ -8,11 +8,13 @@ import qs.Ui
 //
 // This is the input method's candidate window: candidates are deliberately
 // shown here, in the bar, instead of in a floating popup next to the text
-// cursor.  The widget stays visible while the daemon runs so the candidate
-// strip has a fixed place on the bar, and it lists the current page of
-// candidates inline.  The candidate the engine has selected (space would
-// commit it, 1-9 jump to it) is marked with the theme accent colour and a
-// bolder weight, and it follows the selection keys and the page keys.
+// cursor.  The candidate the engine has selected (space would commit it) is
+// underlined in the theme accent colour, the selection labels are the ones
+// the engine reports (digits, or a schema's alternative select keys), and a
+// small page marker shows where you are in the candidate list.
+//
+// Mouse: click a candidate to commit it, wheel over the widget to turn the
+// page, right click the badge to open the Rime console.
 //
 // The daemon writes its state to a JSON file (see internal/quickshell).  The
 // FileView watches that file, so the widget follows every keystroke without a
@@ -26,16 +28,21 @@ BarWidget {
   readonly property string statePath: Quickshell.env("OMARCHY_RIME_STATE") || "/dev/shm/omarchy-rime-go-bar.json"
   readonly property string preedit: String(input.preedit || "")
   readonly property var candidates: input.candidates || []
+  readonly property var selectLabels: input.selectLabels || []
   // The 0-based index of the candidate space would commit.
   readonly property int highlight: Math.max(0, Math.min(Number(input.highlight || 0), candidates.length - 1))
   readonly property bool composing: input.class === "composing"
   readonly property bool ascii: input.class === "ascii"
   readonly property bool ready: composing || ascii || input.class === "idle"
 
-  // Rime pages hold up to nine candidates; selection keys 1-9 match the
-  // numbers shown when showNumbers is on.
-  readonly property int maxCandidates: Math.max(1, Math.min(9, Number(setting("maxCandidates", 9))))
-  readonly property bool showNumbers: setting("showNumbers", true) !== false
+  // Candidates per page: the engine's page_size, capped by the widget
+  // setting.  The candidate list from the daemon is one page already.
+  readonly property int pageSize: Math.max(1, Math.min(10, Number(setting("maxCandidates", 0)) || Number(input.pageSize || 9)))
+  readonly property int shownCount: Math.min(candidates.length, pageSize)
+  readonly property int page: Math.max(1, Number(input.page || 1))
+  readonly property bool lastPage: input.lastPage === true
+  // Paging is only worth a marker when there is somewhere to go.
+  readonly property bool paging: composing && shownCount > 0 && !(page === 1 && lastPage)
 
   // The bar paints dark text on a light background (and the reverse in the
   // dark theme); the marked candidate takes the theme accent so it stands
@@ -44,26 +51,25 @@ BarWidget {
   readonly property color mutedColor: Commons.Color.muted
   readonly property color markColor: Commons.Color.accent
 
-  readonly property string candidateList: {
-    var parts = []
-    for (var i = 0; i < candidates.length && i < maxCandidates; i++) {
-      var text = String(candidates[i])
-      parts.push(showNumbers ? (i + 1) + " " + text : text)
-    }
-    return parts.join("  ")
-  }
-
-  // Idle still renders a small badge, so the widget never disappears and its
-  // neighbours on the bar do not shift when composition starts.
   readonly property string label: ascii ? "A" : "中"
 
   readonly property string details: {
     var lines = []
     if (composing) lines.push("Rime: " + preedit)
     if (candidateList !== "") lines.push(candidateList)
+    if (paging) lines.push("Page: " + page)
     if (input.schema) lines.push("Schema: " + input.schema)
-    lines.push("Candidates stay in the bar; click to open the Rime console")
+    lines.push("Click a candidate to commit; wheel turns the page; right click opens the Rime console")
     return lines.join("\n")
+  }
+
+  readonly property string candidateList: {
+    var parts = []
+    for (var i = 0; i < shownCount; i++) {
+      parts.push(root.selectLabels[i] ? root.selectLabels[i] : String(i + 1))
+      parts.push(String(candidates[i]))
+    }
+    return parts.join(" ")
   }
 
   function readState(raw) {
@@ -78,9 +84,24 @@ BarWidget {
     }
   }
 
+  function turnPage(back) {
+    if (bar) bar.run("omarchy-rime --page " + (back ? "back" : "next"))
+  }
+
+  function commitCandidate(index) {
+    if (bar) bar.run("omarchy-rime --select " + index)
+  }
+
   visible: ready
   implicitWidth: strip.implicitWidth + 12
   implicitHeight: button.implicitHeight
+
+  // The wheel turns the page wherever it is over the widget; the badge has
+  // its own wheel handling, routed through onWheelMoved below.
+  WheelHandler {
+    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+    onWheel: event => root.turnPage(event.angleDelta.y < 0)
+  }
 
   FileView {
     id: stateFile
@@ -108,9 +129,12 @@ BarWidget {
       fontSize: Style.font.caption
       horizontalMargin: 2
       tooltipText: root.details
-      onPressed: {
-        if (root.bar) root.bar.run("omarchy-rime-go")
+      onPressed: function (pressedButton) {
+        // The badge keeps the mouse out of the way: only the right button
+        // opens the console, so a stray left click does not summon a window.
+        if (pressedButton === Qt.RightButton && root.bar) root.bar.run("omarchy-rime-go")
       }
+      onWheelMoved: delta => root.turnPage(delta < 0)
     }
 
     Text {
@@ -119,42 +143,69 @@ BarWidget {
       color: root.baseColor
       font.family: button.fontFamily
       font.pixelSize: Style.font.caption
-      anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+      // Row lays out x only, so centre y by hand.
+      y: (button.height - height) / 2
     }
 
     Repeater {
       // An integer model makes modelData the index; hand the Repeater the
       // candidate strings so modelData is the text.
-      model: root.composing ? root.candidates.slice(0, root.maxCandidates) : []
+      model: root.composing ? root.candidates.slice(0, root.shownCount) : []
 
-      delegate: Row {
+      delegate: Item {
+        id: candidateDelegate
         required property int index
         required property var modelData
         readonly property bool marked: index === root.highlight
+        readonly property string mark: {
+          var candidateLabels = root.selectLabels
+          if (index < candidateLabels.length && String(candidateLabels[index]) !== "")
+            return String(candidateLabels[index])
+          return String(index + 1)
+        }
 
-        spacing: 3
-        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+        width: labelText.width + 3 + valueText.width
+        height: button.height
 
         Text {
-          visible: root.showNumbers
-          text: index + 1
-          color: marked ? root.markColor : root.mutedColor
+          id: labelText
+          x: 0
+          y: (candidateDelegate.height - height) / 2
+          text: candidateDelegate.mark
+          color: candidateDelegate.marked ? root.markColor : root.mutedColor
           font.family: button.fontFamily
           font.pixelSize: Style.font.caption
-          font.bold: marked
-          anchors.verticalCenter: parent ? parent.verticalCenter : undefined
         }
 
         Text {
-          text: modelData
-          color: marked ? root.markColor : root.baseColor
+          id: valueText
+          x: labelText.width + 3
+          y: (candidateDelegate.height - height) / 2
+          text: candidateDelegate.modelData
+          // The selected candidate is underlined in the accent colour; it
+          // keeps the normal weight so the bar does not start to wobble.
+          color: candidateDelegate.marked ? root.markColor : root.baseColor
           font.family: button.fontFamily
           font.pixelSize: Style.font.caption
-          font.bold: marked
-          font.underline: marked
-          anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+          font.underline: candidateDelegate.marked
+        }
+
+        MouseArea {
+          anchors.fill: parent
+          cursorShape: Qt.PointingHandCursor
+          onClicked: root.commitCandidate(candidateDelegate.index)
         }
       }
+    }
+
+    Text {
+      visible: root.paging
+      // Where you are in the candidate list: ‹2› with more pages behind it.
+      text: "‹" + root.page + "›"
+      color: root.mutedColor
+      font.family: button.fontFamily
+      font.pixelSize: Style.font.caption
+      y: (button.height - height) / 2
     }
   }
 }

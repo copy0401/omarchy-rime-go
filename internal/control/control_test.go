@@ -8,11 +8,11 @@ import (
 func TestRedeployCallsTheCallback(t *testing.T) {
 	calls := 0
 	var gotFrom string
-	s := NewService(func(from string) error {
+	s := NewService(Handlers{Redeploy: func(from string) error {
 		calls++
 		gotFrom = from
 		return nil
-	})
+	}})
 
 	ok, dbusErr := s.Redeploy("/tmp/console-rime")
 	if dbusErr != nil {
@@ -31,10 +31,10 @@ func TestRedeployCallsTheCallback(t *testing.T) {
 
 func TestRedeployWithoutSource(t *testing.T) {
 	var gotFrom string
-	s := NewService(func(from string) error {
+	s := NewService(Handlers{Redeploy: func(from string) error {
 		gotFrom = from
 		return nil
-	})
+	}})
 
 	if _, dbusErr := s.Redeploy(""); dbusErr != nil {
 		t.Fatalf("Redeploy: %v", dbusErr)
@@ -45,7 +45,7 @@ func TestRedeployWithoutSource(t *testing.T) {
 }
 
 func TestRedeployReportsCallbackFailure(t *testing.T) {
-	s := NewService(func(from string) error { return errors.New("deployment failed") })
+	s := NewService(Handlers{Redeploy: func(from string) error { return errors.New("deployment failed") }})
 
 	ok, dbusErr := s.Redeploy("")
 	if ok {
@@ -57,10 +57,53 @@ func TestRedeployReportsCallbackFailure(t *testing.T) {
 }
 
 func TestRedeployWithoutCallback(t *testing.T) {
-	s := NewService(nil)
+	s := NewService(Handlers{})
 
 	ok, dbusErr := s.Redeploy("")
 	if ok || dbusErr == nil {
 		t.Fatalf("Redeploy without a callback: (%v, %v)", ok, dbusErr)
+	}
+}
+
+func TestSelectCandidateCallsTheCallback(t *testing.T) {
+	got := -1
+	s := NewService(Handlers{SelectCandidate: func(index int) error {
+		got = index
+		return nil
+	}})
+
+	ok, dbusErr := s.SelectCandidate(2)
+	if dbusErr != nil {
+		t.Fatalf("SelectCandidate: %v", dbusErr)
+	}
+	if !ok || got != 2 {
+		t.Fatalf("SelectCandidate: (ok=%v, index=%d)", ok, got)
+	}
+}
+
+func TestChangePageCallsTheCallback(t *testing.T) {
+	got := false
+	s := NewService(Handlers{ChangePage: func(back bool) error {
+		got = back
+		return nil
+	}})
+
+	ok, dbusErr := s.ChangePage(true)
+	if dbusErr != nil {
+		t.Fatalf("ChangePage: %v", dbusErr)
+	}
+	if !ok || !got {
+		t.Fatalf("ChangePage: (ok=%v, back=%v)", ok, got)
+	}
+}
+
+func TestMissingHandlersAnswerWithErrors(t *testing.T) {
+	s := NewService(Handlers{})
+
+	if _, dbusErr := s.SelectCandidate(0); dbusErr == nil {
+		t.Fatal("SelectCandidate without a handler did not fail")
+	}
+	if _, dbusErr := s.ChangePage(false); dbusErr == nil {
+		t.Fatal("ChangePage without a handler did not fail")
 	}
 }
