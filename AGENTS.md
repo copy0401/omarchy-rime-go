@@ -134,6 +134,11 @@ omarchy-rime-go/
    manifest id 維持 `org.omarchy.rime`（bar layout 不變），安裝時刪除其他
    `org.omarchy.rime*` 舊目錄。
 
+17. **被 Rime 消耗的按鍵以 keycode 追蹤 release**：`swallowedKeys`（`internal/backend/swallow.go`）
+    是 `map[uint32]struct{}` 集合，兩個後端都以**硬體 keycode** 記錄／匹配。X11 後端不能用
+    keysym——它隨 Shift 等修飾鍵狀態變化（按 Shift+a、先鬆 Shift，release 的 keysym 會變成
+    `a` 而非 `A`），條目匹配不上就會把沒有配對 press 的 release 轉發給客戶端。
+
 ## 給 Agent 的工作規範
 
 0. **QML 修改先過語法檢查**：`./bin/build` 會先跑 `scripts/check-qml.sh`。QML 文件只能有一個根物件；不要把多個 `Component`／`Item` 放在 `ApplicationWindow` 後面。自訂元件應拆成獨立 `.qml` 檔並加入 `resources.qrc`。修改後必須實際啟動主控台，不能只看編譯成功。

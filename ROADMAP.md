@@ -44,8 +44,13 @@
 ### P0：輸入正確性與穩定性
 - [ ] **修飾鍵卡住**：已加入 grab release 時的按鍵 release 與 modifiers 歸零；
       仍需使用者在真實桌面反覆測試 Ctrl+Space、按住 Ctrl 切換視窗、切換後快捷鍵。
-- [ ] 被 Rime 消耗的多個按鍵，其 release 追蹤目前各後端只記一鍵，應改成集合，
-      避免組合鍵後出現多餘的 release。
+- [x] 被 Rime 消耗的多個按鍵，release 追蹤已是集合（`swallowedKeys` 為 map）。
+      進一步修復 X11 後端改用**硬體 keycode** 配對：原先用 keysym，會隨 Shift 等修飾鍵
+      變化（Shift+a 先鬆 Shift，release 的 keysym 變 `a`），組合鍵後多餘的 release
+      會被轉發給客戶端。Wayland 後端本來就用 keycode。
+- [ ] 已知小限制（記錄備查）：X11 的 Ctrl+Space toggle 無 repeat 防抖，按住不放
+      會因 X server 的 auto-repeat 重複觸發中英切換；Wayland 端用
+      `set_repeat_consumed(0)` 已避免。
 - [ ] 每次變更後跑 `./bin/build`、`./bin/test`、`./bin/test-go`，並做一輪真實
       Wayland／X11 輸入 smoke test；測試結束關閉測試視窗。
 
@@ -76,8 +81,8 @@
 ## 下次工作順序
 
 1. 實測並收尾修飾鍵卡住問題（真實桌面反覆測 Ctrl+Space、按住 Ctrl 切窗）。
-2. 修正多鍵 swallowed-release 追蹤（各後端只記一鍵 → 改成集合）。
-3. 登出重新登入，驗證 environment.d、Wayland、X11、Quickshell 全部自動生效。
-4. 清理 `--no-inline` 遺跡：state.go 的 `Inline` 欄位已無讀取者，可移除；
+2. 登出重新登入，驗證 environment.d、Wayland、X11、Quickshell 全部自動生效。
+3. 清理 `--no-inline` 遺跡：state.go 的 `Inline` 欄位已無讀取者，可移除；
    或未來若要「列上顯示組字碼」選項時再復用。
-5. 以 pactree 檢查 fcitx5 依賴，評估移除指引；統一版本號後打 tag 發佈。
+4. 以 pactree 檢查 fcitx5 依賴，評估移除指引；打 tag 發佈 0.3.1。
+5. （低優先）X11 toggle shortcut 的 auto-repeat 防抖。

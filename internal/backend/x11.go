@@ -187,12 +187,18 @@ func (b *X11Backend) IsAvailable() bool {
 }
 
 // handleKey processes one key event of the XIM client.
+//
+// Swallowed keys are tracked by keycode, not by keysym: the keysym of a
+// release depends on the modifiers still held (press Shift+a and let go of
+// Shift first, and the release arrives as a different keysym), which would
+// leave the remembered entry unmatched and forward a release without a
+// press.  The keycode is the hardware key and stable across modifiers.
 func (b *X11Backend) handleKey(sym, mask, keycode uint32, pressed bool) {
 	if !pressed {
 		// The release of a key that Rime consumed must not reach the
 		// client, otherwise the client would see an unmatched release.
 		b.mu.Lock()
-		drop := b.swallowed.consumeRelease(sym)
+		drop := b.swallowed.consumeRelease(keycode)
 		b.mu.Unlock()
 
 		if drop {
@@ -211,7 +217,7 @@ func (b *X11Backend) handleKey(sym, mask, keycode uint32, pressed bool) {
 
 	if IsToggleShortcut(sym, mask) {
 		b.toggleASCII()
-		b.rememberSwallowed(sym)
+		b.rememberSwallowed(keycode)
 		return
 	}
 
@@ -229,16 +235,16 @@ func (b *X11Backend) handleKey(sym, mask, keycode uint32, pressed bool) {
 	}
 
 	debugLog("X11 key consumed, preedit=%q commit=%q\n", ctx.Composition.Preedit, ctx.Commit)
-	b.rememberSwallowed(sym)
+	b.rememberSwallowed(keycode)
 	b.applyContext(ctx)
 }
 
-// rememberSwallowed remembers that the release of the key must not be
-// forwarded to the client.
-func (b *X11Backend) rememberSwallowed(sym uint32) {
+// rememberSwallowed remembers that the release of the key (by keycode) must
+// not be forwarded to the client.
+func (b *X11Backend) rememberSwallowed(keycode uint32) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.swallowed.remember(sym)
+	b.swallowed.remember(keycode)
 }
 
 // applyContext sends the preedit and the committed text of the Rime
