@@ -163,11 +163,11 @@ omarchy-rime-go/
 - [x] 週期性同步使用者資料後仍可正常輸入（librime 同步會摧毀 session）
 - [x] `org.fcitx.Fcitx5` D-Bus controller 可被 `indicator.py` 讀取（methods / current / label）
 - [x] `omarchy-input-method cycle`（Super + I）可切換 Rime 方案，狀態檔同步更新
-- [x] Quickshell bar widget 在組字時顯示「中 ni hao  你好」與候選字提示
+- [x] Quickshell bar widget 組字時顯示中／英徽章與候選字（不顯示組字碼）
 - [x] `omarchy-rime --redeploy --from <主控台目錄>` 會同步設定檔並重新部署；
       改主控台的 `default.yaml` 後列上方案清單立即改變
 - [x] `omarchy-rime --redeploy` 會讓守護程式重新部署；移除方案後列上清單與 session 立即更新
-- [x] 候選字固定顯示在列上小工具（「中 ni hao │ 1 你好  2 妳好…」），即時鍵入即時更新
+- [x] 候選字固定顯示在列上小工具（「中 │ 1 你好  2 妳好…」），即時鍵入即時更新
 - [x] 列上高亮：被選中的候選字用主題強調色＋底線（不用粗體），顯示方案的選字標籤
       （`alternative_select_keys` 時為 a s d f…）與 `‹N›` 換頁指示
 - [x] `omarchy-rime --select <n>` 點擊候選直接上屏、`--page next|back` 滾輪換頁
