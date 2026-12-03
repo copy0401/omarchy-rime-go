@@ -1,8 +1,8 @@
 # omarchy-rime-go
 
-**Rime 輸入法主控台**，為 Omarchy（Hyprland + Waybar）而寫的 Qt 6 / QML 桌面應用。
+**Rime 輸入法主控台**，為 Omarchy（Hyprland + Quickshell）而寫的 Qt 6 / QML 桌面應用。
 它直接連結 `librime`，在同一個視窗裡提供真實的 Rime 組字、候選字、上屏、方案切換與部署，
-並把輸入狀態發布給 Waybar。介面跟隨 Omarchy 主題與語言即時切換，鍵盤優先。
+並把輸入狀態發布給 Quickshell。介面跟隨 Omarchy 主題與語言即時切換，鍵盤優先。
 
 同 repo 內另有 `omarchy-rime` 守護程式（Go + cgo）：它是真正的全域輸入法，
 以 Wayland `input-method-v2` 與 X11 XIM 兩個後端取代 `fcitx5`。
@@ -12,7 +12,7 @@
 ![Rime 輸入法主控台（深色）](docs/screenshot-dark.png)
 
 > **目前的定位**：Qt 主控台是 `librime` 的可操作測試台（console / bench）；
-> `omarchy-rime` 守護程式則負責全域焦點，兩者共用同一套 Rime 引擎封裝與 Waybar 契約。
+> `omarchy-rime` 守護程式則負責全域焦點，兩者共用同一套 Rime 引擎封裝與 Quickshell 契約。
 > 全域輸入已可由 `omarchy-rime` 接管（Wayland 與 X11／Xwayland 皆已實測），
 > `scripts/takeover.sh` 可停用 `fcitx5` 並切換環境變數。
 
@@ -21,8 +21,8 @@
 - **真實的 Rime 引擎**：內嵌 `librime`，不是模擬輸入。組字、候選、選字、上屏、換頁、ASCII 模式都是引擎實際行為。
 - **方案切換與部署**：列出 `rime-data` 中可用的方案，記住上次選擇；可重建使用者詞典。
 - **跟隨 Omarchy**：深／淺色模式、強調色、圓角、語言（`zh-TW` / `zh-CN` / `en`）即時跟隨，無需重啟。
-- **Waybar 整合**：以 JSON 發布 `text`、`alt`、`tooltip`、`class`（`idle` / `composing` / `ascii` / `error`），並發送 `SIGRTMIN+8`。
-- **工作階段診斷**：顯示 Wayland / X11、桌面名稱、`fcitx5`、Waybar 與 Rime 守護程式是否執行。
+- **Quickshell 整合**：以 JSON 發布 `text`、`alt`、`tooltip`、`class`（`idle` / `composing` / `ascii` / `error`），並發送 `SIGRTMIN+8`。
+- **工作階段診斷**：顯示 Wayland / X11、桌面名稱、`fcitx5`、Quickshell 與 Rime 守護程式是否執行。
 - **鍵盤優先**：`Space` 上屏、`1–9` 選字、`←` `→` 換頁、`Esc` 清除、`F1` 說明、`Ctrl+Q` 離開。
 
 ## 全域輸入法守護程式 `omarchy-rime`
@@ -109,11 +109,11 @@ Wayland 端不需要任何環境變數，重新登入後即可完全生效。
 否則自動退回使用者安裝（`~/.local/bin`、`~/.local/share/applications`），
 一樣會出現在應用程式啟動器。
 
-## Waybar
+## Quickshell
 
-把 `configs/waybar-rime.jsonc` 的模組加進 `~/.config/waybar/config.jsonc`，
+把 `configs/quickshell-rime.jsonc` 的模組加進 `~/.config/quickshell/config.jsonc`，
 再於 `~/.config/waybar/style.css` 為 `.composing`、`.ascii`、`.idle`、`.error` 加上樣式。
-狀態檔位於 `/dev/shm/omarchy-rime-go-bar.json`，即使 Waybar 沒執行也會持續更新。
+狀態檔位於 `/dev/shm/omarchy-rime-go-bar.json`，即使 Quickshell 沒執行也會持續更新。
 
 ```jsonc
 "custom/rime": {
@@ -143,22 +143,22 @@ omarchy-rime-go/
 │   ├── rime/                  # librime cgo 封裝
 │   ├── backend/               # Wayland input-method-v2 與 X11 XIM 後端
 │   ├── lock/                  # 單一實例鎖（flock）
-│   └── waybar/                # Waybar JSON 狀態
+│   └── quickshell/                # Quickshell JSON 狀態
 ├── src/
-│   ├── backend.{h,cpp}       # 狀態、按鍵流程、設定、Waybar、部署
+│   ├── backend.{h,cpp}       # 狀態、按鍵流程、設定、Quickshell、部署
 │   ├── rimeengine.{h,cpp}    # librime 封裝（session / key / commit）
 │   ├── keymap.{h,cpp}        # Qt 按鍵 → X11 keysym（Rime 需要）
 │   ├── textbuffer.{h,cpp}    # 上屏文字的復原 / 重做
 │   ├── theme.{h,cpp}         # 跟隨 Omarchy 主題與 Hyprland 圓角
 │   ├── translator.{h,cpp}    # 跟隨 Omarchy 語言的 JSON 目錄
-│   ├── waybar.{h,cpp}        # Waybar JSON 契約與訊號
+│   ├── quickshell.{h,cpp}        # Quickshell JSON 契約與訊號
 │   ├── sessioninfo.{h,cpp}   # Wayland / X11 / 桌面偵測
 │   ├── Main.qml              # 主視窗與鍵盤處理
 │   └── i18n/{en,zh-TW,zh-CN}.json
 ├── tests/                    # Qt Test
 ├── pkgbuild/                 # PKGBUILD、.desktop、icon、systemd unit
 ├── scripts/                  # takeover.sh / restore-fcitx5.sh
-├── configs/waybar-rime.jsonc
+├── configs/quickshell-rime.jsonc
 ├── bin/{build,test,build-go,test-go,install}
 └── docs/
 ```
