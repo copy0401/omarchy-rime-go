@@ -16,6 +16,7 @@ import (
 	"sync"
 	"unsafe"
 
+	"github.com/omarchy/omarchy-rime-go/internal/inlinecfg"
 	"github.com/omarchy/omarchy-rime-go/internal/rime"
 )
 
@@ -41,11 +42,10 @@ type WaylandBackend struct {
 	unavailable   bool
 	pendingCommit string
 
-	// inlinePreedit reports whether the typed preedit is shown inline in the
-	// focused client.  When it is off the preedit is only rendered on the bar
-	// widget (internal/quickshell) and the client never receives a preedit
-	// update, which removes the Wayland input-method round-trip latency.
-	inlinePreedit bool
+	// inlineMode controls what the focused client sees as the preedit:
+	// off (nothing), composition (the raw input code) or preview (the
+	// converted text).  See internal/inlinecfg.
+	inlineMode string
 }
 
 // The protocol callbacks are plain C functions, so the backend instance is
@@ -304,9 +304,11 @@ func (b *WaylandBackend) rememberSwallowed(keycode uint32) {
 // applyContext sends the preedit and the committed text of the Rime
 // session to the focused client.
 //
-// When the inline preedit is disabled the client only ever receives committed
-// text.  The typed preedit is rendered on the bar widget instead, so the
-// input-method round-trip (and its latency) is skipped for every keystroke.
+// The inline mode decides what the client sees as the preedit:
+//   - off:         nothing (the bar widget is the only feedback), which
+//                  skips the input-method round-trip entirely
+//   - composition: the raw input code (bopomofo glyphs)
+//   - preview:     the converted text preview
 func (b *WaylandBackend) applyContext(ctx *rime.Context) {
 	if ctx == nil {
 		return
@@ -323,7 +325,7 @@ func (b *WaylandBackend) applyContext(ctx *rime.Context) {
 		b.havePreedit = false
 		b.mu.Unlock()
 
-		if havePreedit && b.inlineEnabled() {
+		if havePreedit && b.currentInlineMode() != inlinecfg.Off {
 			empty := C.CString("")
 			C.omarchy_im_set_preedit(b.im, empty, 0, 0)
 			C.free(unsafe.Pointer(empty))
@@ -331,13 +333,17 @@ func (b *WaylandBackend) applyContext(ctx *rime.Context) {
 		return
 	}
 
-	if !b.inlineEnabled() {
+	mode := b.currentInlineMode()
+	if mode == inlinecfg.Off {
 		// The preedit lives on the bar widget; the client never sees it and
 		// there is nothing to keep in sync here.
 		return
 	}
 
 	preedit := ctx.Composition.Preedit
+	if mode == inlinecfg.Preview && ctx.Commit != "" {
+		preedit = ctx.Commit
+	}
 	if preedit == "" {
 		b.mu.Lock()
 		havePreedit := b.havePreedit
@@ -362,19 +368,32 @@ func (b *WaylandBackend) applyContext(ctx *rime.Context) {
 	b.mu.Unlock()
 }
 
-// inlineEnabled reports whether the typed preedit is shown inline in the
-// focused client.
-func (b *WaylandBackend) inlineEnabled() bool {
+// inlineMode reports what the focused client sees as the preedit.
+func (b *WaylandBackend) currentInlineMode() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.inlinePreedit
+	if b.inlineMode == "" {
+		return inlinecfg.Composition
+	}
+	return b.inlineMode
+}
+
+// SetInlineMode selects what the focused client sees as the preedit
+// (inlinecfg.Off, Composition or Preview).
+func (b *WaylandBackend) SetInlineMode(mode string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.inlineMode = inlinecfg.Normalize(mode)
 }
 
 // SetInline enables or disables the inline preedit in the focused client.
+// Kept for the --no-inline flag; SetInlineMode is the general form.
 func (b *WaylandBackend) SetInline(enabled bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.inlinePreedit = enabled
+	if enabled {
+		b.SetInlineMode(inlinecfg.Composition)
+	} else {
+		b.SetInlineMode(inlinecfg.Off)
+	}
 }
 
 // toggleASCII switches between the Chinese and the ASCII mode.

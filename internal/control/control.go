@@ -37,6 +37,8 @@ type Service struct {
 	redeploy        func(from string) error
 	selectCandidate func(index int) error
 	page            func(back bool) error
+	inlineMode      func() (string, error)
+	setInlineMode   func(mode string) error
 }
 
 // Handlers wire the control object to the running daemon.  Every field is
@@ -50,13 +52,19 @@ type Handlers struct {
 	SelectCandidate func(index int) error
 	// ChangePage turns the candidate page (backward = PageUp).
 	ChangePage func(back bool) error
+	// InlineMode reports the current inline display mode
+	// (off / composition / preview).
+	InlineMode func() (string, error)
+	// SetInlineMode switches the inline display mode and persists it.
+	SetInlineMode func(mode string) error
 }
 
 // NewService creates the control object.  The handlers are called on the D-Bus
 // dispatch goroutine, so they should be safe to call while input is being
 // processed.
 func NewService(handlers Handlers) *Service {
-	return &Service{redeploy: handlers.Redeploy, selectCandidate: handlers.SelectCandidate, page: handlers.ChangePage}
+	return &Service{redeploy: handlers.Redeploy, selectCandidate: handlers.SelectCandidate, page: handlers.ChangePage,
+		inlineMode: handlers.InlineMode, setInlineMode: handlers.SetInlineMode}
 }
 
 // Redeploy runs the deployment again and reports whether it succeeded.
@@ -87,6 +95,29 @@ func (s *Service) ChangePage(back bool) (bool, *dbus.Error) {
 		return false, dbus.MakeFailedError(errors.New("paging is not configured"))
 	}
 	if err := s.page(back); err != nil {
+		return false, dbus.MakeFailedError(err)
+	}
+	return true, nil
+}
+
+// GetInlineMode reports what the focused client sees as the preedit.
+func (s *Service) GetInlineMode() (string, *dbus.Error) {
+	if s.inlineMode == nil {
+		return "", dbus.MakeFailedError(errors.New("inline mode is not configured"))
+	}
+	mode, err := s.inlineMode()
+	if err != nil {
+		return "", dbus.MakeFailedError(err)
+	}
+	return mode, nil
+}
+
+// SetInlineMode switches the inline display mode and persists it.
+func (s *Service) SetInlineMode(mode string) (bool, *dbus.Error) {
+	if s.setInlineMode == nil {
+		return false, dbus.MakeFailedError(errors.New("inline mode is not configured"))
+	}
+	if err := s.setInlineMode(mode); err != nil {
 		return false, dbus.MakeFailedError(err)
 	}
 	return true, nil
@@ -151,6 +182,52 @@ func Redeploy(ctx context.Context, from string) error {
 
 	log.Printf("%s accepted the redeploy", BusName)
 	return nil
+}
+
+// SetInlineMode asks the running daemon to switch the inline display mode
+// (inlinecfg.Off / Composition / Preview) and persist the choice.
+func SetInlineMode(ctx context.Context, mode string) error {
+	conn, err := dbus.SessionBus()
+	if err != nil {
+		return fmt.Errorf("connect to the session bus: %w", err)
+	}
+	defer conn.Close()
+
+	call := conn.Object(BusName, dbus.ObjectPath(ObjectPath)).
+		CallWithContext(ctx, Interface+".SetInlineMode", 0, mode)
+	if call.Err != nil {
+		return fmt.Errorf("call SetInlineMode: %w", call.Err)
+	}
+
+	var ok bool
+	if err := call.Store(&ok); err != nil {
+		return fmt.Errorf("decode SetInlineMode reply: %w", err)
+	}
+	if !ok {
+		return errors.New("the daemon reported a failed inline mode switch")
+	}
+	return nil
+}
+
+// InlineMode asks the running daemon for the current inline display mode.
+func InlineMode(ctx context.Context) (string, error) {
+	conn, err := dbus.SessionBus()
+	if err != nil {
+		return "", fmt.Errorf("connect to the session bus: %w", err)
+	}
+	defer conn.Close()
+
+	call := conn.Object(BusName, dbus.ObjectPath(ObjectPath)).
+		CallWithContext(ctx, Interface+".GetInlineMode", 0)
+	if call.Err != nil {
+		return "", fmt.Errorf("call GetInlineMode: %w", call.Err)
+	}
+
+	var mode string
+	if err := call.Store(&mode); err != nil {
+		return "", fmt.Errorf("decode GetInlineMode reply: %w", err)
+	}
+	return mode, nil
 }
 
 // SelectCandidate asks the running daemon to commit the candidate at index

@@ -129,9 +129,10 @@
 - 狀態以 property 暴露給面板——我們已用 fcitx D-Bus controller 實現同等能力。
 
 ### 後續開發項目（依優先級）
-1. **內聯顯示模式**（對齊 ibus-rime）：off / composition（輸入碼，當前）/ preview
-   （轉換預覽）；主控台開關 + `org.omarchy.Rime` D-Bus 動態切換，存 `omarchy_rime`
-   config 命名空間。
+1. [x] **內聯顯示模式**（對齊 ibus-rime）：off / composition（輸入碼）/ preview
+   （轉換預覽）。後端以 `inlineMode` 三態渲染（preview 用 `commit_text_preview`），
+   D-Bus `Get/SetInlineMode` + `--set-inline` CLI，持久化到
+   `~/.config/omarchy-rime-go/config.json`，主控台底部以下拉選單切換。
 2. **刪詞熱鍵用戶驗收**：打幾個字讓詞典學習後，實測 Ctrl+K / Shift+Delete /
    Ctrl+Delete（只刪自造詞）。
 3. **主控台熱鍵說明**：列出刪詞、簡繁、反查等可用熱鍵。

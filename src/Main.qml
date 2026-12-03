@@ -339,6 +339,31 @@ ApplicationWindow {
                     font.pixelSize: 11
                 }
 
+                // What the focused text field shows while composing.
+                ComboBox {
+                    id: inlineModeCombo
+                    Layout.preferredWidth: 130
+                    Layout.preferredHeight: 30
+                    focusPolicy: Qt.NoFocus
+                    model: [
+                        { value: "composition", label: qsTr("Code") },
+                        { value: "preview", label: qsTr("Preview") },
+                        { value: "off", label: qsTr("Off") }
+                    ]
+                    textRole: "label"
+                    currentIndex: {
+                        var modes = ["composition", "preview", "off"]
+                        var i = modes.indexOf(backend.inlineMode)
+                        return i < 0 ? 0 : i
+                    }
+                    onActivated: {
+                        backend.setInlineMode(model[currentIndex].value)
+                    }
+                    ToolTip.text: qsTr("What the text field shows while composing: the input code, the converted preview, or nothing")
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 400
+                }
+
                 ComboBox {
                     id: fontFamilyCombo
                     Layout.preferredWidth: 260

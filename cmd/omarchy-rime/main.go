@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"path/filepath"
 	"syscall"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/omarchy/omarchy-rime-go/internal/configsync"
 	"github.com/omarchy/omarchy-rime-go/internal/control"
 	"github.com/omarchy/omarchy-rime-go/internal/fcitx"
+	"github.com/omarchy/omarchy-rime-go/internal/inlinecfg"
 	"github.com/omarchy/omarchy-rime-go/internal/lock"
 	"github.com/omarchy/omarchy-rime-go/internal/quickshell"
 	"github.com/omarchy/omarchy-rime-go/internal/rime"
@@ -46,6 +48,7 @@ func main() {
 		dbusName      = flag.String("dbus-name", fcitx.BusName, "D-Bus name for the fcitx controller")
 		foreground    = flag.Bool("foreground", false, "Run in foreground (don't daemonize)")
 		noInline      = flag.Bool("no-inline", false, "Do not show the preedit inline in the client; render it on the bar widget instead (avoids input-method round-trip latency)")
+		setInline     = flag.String("set-inline", "", "Switch the running daemon's inline display mode (off/composition/preview), persist it, and exit")
 	)
 	flag.Parse()
 
@@ -75,7 +78,7 @@ func main() {
 	// running daemon to do the same.  This has to happen before the instance
 	// lock: the daemon holds it.  The bar widget uses --select and --page for
 	// candidate clicks and the mouse wheel.
-	if *redeployOnly || *selectIndex >= 0 || *pageTurn != "" {
+	if *redeployOnly || *selectIndex >= 0 || *pageTurn != "" || *setInline != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 
@@ -96,6 +99,13 @@ func main() {
 			if err := control.ChangePage(ctx, *pageTurn == "back"); err != nil {
 				log.Fatalf("Page failed: %v", err)
 			}
+		}
+		if *setInline != "" {
+			mode := strings.TrimSpace(strings.ToLower(*setInline))
+			if err := control.SetInlineMode(ctx, mode); err != nil {
+				log.Fatalf("Set inline mode failed: %v", err)
+			}
+			log.Printf("Inline display mode set to %s", mode)
 		}
 		return
 	}
@@ -126,7 +136,6 @@ func main() {
 	log.Printf("User dir: %s", *userDir)
 	log.Printf("Quickshell state path: %s", *statePath)
 	log.Printf("Wayland: %v, X11: %v", *enableWayland, *enableX11)
-	log.Printf("Inline preedit: %v", !*noInline)
 
 	// Initialize Rime engine
 	engine, err := rime.NewEngine(rime.Config{
@@ -150,12 +159,33 @@ func main() {
 	var wlBackend *backend.WaylandBackend
 	var x11Backend *backend.X11Backend
 
+	// The inline display mode comes from the config file; --no-inline keeps
+	// overriding it to "off" for setups that pinned the old behaviour.
+	inlineCfg := inlinecfg.Load(inlinecfg.Path(""))
+	inlineMode := inlineCfg.InlineMode
+	if *noInline {
+		inlineMode = inlinecfg.Off
+	}
+	applyInlineMode := func(mode string) {
+		if wlBackend != nil {
+			wlBackend.SetInlineMode(mode)
+		}
+		if x11Backend != nil {
+			x11Backend.SetInlineMode(mode)
+		}
+	}
+	if inlineMode == "" {
+		inlineMode = inlinecfg.Composition
+	}
+	applyInlineMode(inlineMode)
+	log.Printf("Inline display mode: %s", inlineMode)
+
 	if *enableWayland {
 		wlBackend, err = backend.NewWaylandBackend(engine)
 		if err != nil {
 			log.Printf("Warning: Wayland backend failed to initialize: %v", err)
 		} else {
-			wlBackend.SetInline(!*noInline)
+			wlBackend.SetInlineMode(inlineMode)
 			if err := wlBackend.Start(); err != nil {
 				log.Printf("Warning: Wayland backend failed to start: %v", err)
 			}
@@ -168,7 +198,7 @@ func main() {
 		if err != nil {
 			log.Printf("Warning: X11 backend failed to initialize: %v", err)
 		} else {
-			x11Backend.SetInline(!*noInline)
+			x11Backend.SetInlineMode(inlineMode)
 			if err := x11Backend.Start(); err != nil {
 				log.Printf("Warning: X11 backend failed to start: %v", err)
 			}
@@ -230,6 +260,20 @@ func main() {
 	// The same interface carries the bar widget's candidate clicks and the
 	// mouse wheel paging.
 	controlService := control.NewService(control.Handlers{
+		InlineMode: func() (string, error) {
+			return inlineMode, nil
+		},
+		SetInlineMode: func(mode string) error {
+			mode = inlinecfg.Normalize(mode)
+			inlineMode = mode
+			applyInlineMode(mode)
+			cfg := inlinecfg.Config{InlineMode: mode}
+			if err := inlinecfg.Save(inlinecfg.Path(""), cfg); err != nil {
+				log.Printf("Warning: failed to persist the inline mode: %v", err)
+			}
+			log.Printf("Inline display mode switched to %s", mode)
+			return nil
+		},
 		Redeploy: func(from string) error {
 			log.Printf("Redeploy requested by the console")
 			if from != "" {

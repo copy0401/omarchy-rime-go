@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"github.com/omarchy/omarchy-rime-go/internal/inlinecfg"
 	"github.com/omarchy/omarchy-rime-go/internal/rime"
 )
 
@@ -43,7 +44,10 @@ type X11Backend struct {
 	swallowed     swallowedKeys
 	schemaName    string
 	pendingCommit string
-	inlinePreedit bool
+
+	// inlineMode controls what the focused client sees as the preedit:
+	// off, composition (the raw input code) or preview.  See internal/inlinecfg.
+	inlineMode string
 }
 
 // The protocol callbacks are plain C functions, so the backend instance is
@@ -269,7 +273,7 @@ func (b *X11Backend) applyContext(ctx *rime.Context) {
 		b.havePreedit = false
 		b.mu.Unlock()
 
-		if havePreedit && b.inlineEnabled() {
+		if havePreedit && b.currentInlineMode() != inlinecfg.Off {
 			empty := C.CString("")
 			C.omarchy_x11_set_preedit(b.x11, empty, 0)
 			C.free(unsafe.Pointer(empty))
@@ -277,13 +281,17 @@ func (b *X11Backend) applyContext(ctx *rime.Context) {
 		return
 	}
 
-	if !b.inlineEnabled() {
+	mode := b.currentInlineMode()
+	if mode == inlinecfg.Off {
 		// The preedit lives on the bar widget; the client never sees it and
 		// there is nothing to keep in sync here.
 		return
 	}
 
 	preedit := ctx.Composition.Preedit
+	if mode == inlinecfg.Preview && ctx.Commit != "" {
+		preedit = ctx.Commit
+	}
 	if preedit == "" {
 		b.mu.Lock()
 		havePreedit := b.havePreedit
@@ -307,19 +315,32 @@ func (b *X11Backend) applyContext(ctx *rime.Context) {
 	b.mu.Unlock()
 }
 
-// inlineEnabled reports whether the typed preedit is shown inline in the
-// focused client.
-func (b *X11Backend) inlineEnabled() bool {
+// inlineMode reports what the focused client sees as the preedit.
+func (b *X11Backend) currentInlineMode() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.inlinePreedit
+	if b.inlineMode == "" {
+		return inlinecfg.Composition
+	}
+	return b.inlineMode
+}
+
+// SetInlineMode selects what the focused client sees as the preedit
+// (inlinecfg.Off, Composition or Preview).
+func (b *X11Backend) SetInlineMode(mode string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.inlineMode = inlinecfg.Normalize(mode)
 }
 
 // SetInline enables or disables the inline preedit in the focused client.
+// Kept for the --no-inline flag; SetInlineMode is the general form.
 func (b *X11Backend) SetInline(enabled bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.inlinePreedit = enabled
+	if enabled {
+		b.SetInlineMode(inlinecfg.Composition)
+	} else {
+		b.SetInlineMode(inlinecfg.Off)
+	}
 }
 
 // characterOffset converts a byte offset in a UTF-8 string into the number

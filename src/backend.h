@@ -44,6 +44,7 @@ class Backend : public QObject {
     Q_PROPERTY(bool daemonRunning READ daemonRunning NOTIFY stateChanged)
     Q_PROPERTY(bool deploying READ deploying NOTIFY stateChanged)
     Q_PROPERTY(QString barFontFamily READ barFontFamily NOTIFY stateChanged)
+    Q_PROPERTY(QString inlineMode READ inlineMode WRITE setInlineMode NOTIFY stateChanged)
     Q_PROPERTY(int barFontSize READ barFontSize NOTIFY stateChanged)
     Q_PROPERTY(QVariantList fontFamilies READ fontFamilies NOTIFY stateChanged)
     Q_PROPERTY(QString barSettingsPath READ barSettingsPath NOTIFY stateChanged)
@@ -81,6 +82,7 @@ public:
     bool daemonRunning() const { return m_daemonRunning; }
     bool deploying() const { return m_deploying; }
     QString barFontFamily() const { return m_barFontFamily; }
+    QString inlineMode() const { return m_inlineMode; }
     int barFontSize() const { return m_barFontSize; }
     QVariantList fontFamilies() const { return m_fontFamilies; }
     QString barSettingsPath() const;
@@ -102,6 +104,7 @@ public:
     Q_INVOKABLE void refreshSession();
     Q_INVOKABLE void setBarFontFamily(const QString &family);
     Q_INVOKABLE void setBarFontSize(int size);
+    Q_INVOKABLE void setInlineMode(const QString &mode);
     Q_INVOKABLE void resetBarFont();
 
 signals:
@@ -115,6 +118,7 @@ private:
     void refreshSessionState();
     void notifyDaemon();
     void writeBarSettings();
+    void setInlineModeValue(const QString &mode);
 
     RimeEngine m_engine;
     TextBuffer m_text;
@@ -132,6 +136,7 @@ private:
     bool m_fullShape = false;
     bool m_simplified = false;
     QString m_barFontFamily;
+    QString m_inlineMode;
     int m_barFontSize = 0;
     QVariantList m_fontFamilies;
     QString m_currentSchemaId;

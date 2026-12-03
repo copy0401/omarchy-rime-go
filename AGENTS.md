@@ -40,9 +40,11 @@
   - `--page next|back` 翻候選頁並結束（列上滾輪換頁使用；沒有組字時是 no-op）
   - `--wayland` / `--x11` 啟用或停用個別後端
   - `--foreground` 前景執行（預設為守護程式模式）
-  - `--no-inline` 不把組字（preedit）內聯顯示在聚焦客戶端，省掉 Wayland input-method 的
-    preedit 往返延遲。列上小工具只顯示中／英狀態與候選字，不顯示組字碼。上屏文字仍以
-    `CommitText` 送出。
+  - `--no-inline` 不把組字（preedit）內聯顯示在聚焦客戶端（等同 `--set-inline off`）。
+  - `--set-inline <mode>` 切換執行中守護程式的內聯顯示模式並持久化後結束：
+    `off`（不顯示，省 input-method 往返延遲）、`composition`（顯示原始輸入碼，默認）、
+    `preview`（顯示轉換預覽，對齊 ibus-rime 的 preedit_style）。守護程式存於
+    `~/.config/omarchy-rime-go/config.json`，主控台的內聯顯示下拉選單即走此路徑。
 - 診斷：`OMARCHY_RIME_DEBUG=1` 會印出按鍵、組字與 XIM 訊息
 
 ## 架構總覽
