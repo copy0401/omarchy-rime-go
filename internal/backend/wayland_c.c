@@ -74,6 +74,11 @@ struct omarchy_rime_im {
      * modifier) is still down.  Linux input keycodes fit in 10 bits. */
     uint32_t forwarded_down[1024 / 32];
 
+    /* The virtual keyboard keymap is received asynchronously via grab_keymap.
+     * We must not forward modifier events until the keymap is installed,
+     * otherwise the compositor will error: "Mods event received before a keymap was set". */
+    int vk_has_keymap;
+
     int active;
     int available;
     int have_keymap;
@@ -263,6 +268,7 @@ static void grab_keymap(void *data, struct zwp_input_method_keyboard_grab_v2 *gr
      * translate the keycodes we forward. */
     if (self->virtual_keyboard) {
         zwp_virtual_keyboard_v1_keymap(self->virtual_keyboard, format, fd, size);
+        self->vk_has_keymap = 1;
         if (self->keymap_fd >= 0)
             close(self->keymap_fd);
         self->keymap_fd = fd;
@@ -302,6 +308,19 @@ static void grab_modifiers(void *data, struct zwp_input_method_keyboard_grab_v2 
         xkb_state_update_mask(self->xkb_state, depressed, latched, locked, 0, 0, group);
 
     omarchyGoModifiers(depressed, latched, locked, group);
+
+    /* Do not forward modifiers to the virtual keyboard until it has a keymap.
+     * The compositor will error if we send mods before keymap. */
+    if (self->vk_has_keymap && self->virtual_keyboard) {
+        zwp_virtual_keyboard_v1_modifiers(self->virtual_keyboard, depressed, latched, locked, group);
+        self->vk_depressed = depressed;
+        self->vk_latched = latched;
+        self->vk_locked = locked;
+        self->vk_group = group;
+        self->vk_mods_valid = 1;
+    } else {
+        self->vk_mods_valid = 0;
+    }
 }
 
 static void grab_repeat_info(void *data, struct zwp_input_method_keyboard_grab_v2 *grab, int32_t rate, int32_t delay) {
@@ -402,6 +421,7 @@ static void reset_virtual_keyboard(omarchy_rime_im *self) {
     self->vk_locked = self->mods_locked;
     self->vk_group = self->group;
     self->vk_mods_valid = 1;
+    self->vk_has_keymap = 0;
 
     if (self->xkb_state)
         xkb_state_update_mask(self->xkb_state, 0, 0, self->mods_locked, 0, 0, self->group);
@@ -710,15 +730,19 @@ void omarchy_im_forward_key(omarchy_rime_im *self, uint32_t time, uint32_t keyco
         return;
 
     /* Keep the modifier state of the virtual keyboard in sync with the
-     * physical keyboard so that the client sees Ctrl/Alt combinations. */
-    if (!self->vk_mods_valid || self->vk_depressed != self->mods_depressed || self->vk_latched != self->mods_latched ||
-        self->vk_locked != self->mods_locked || self->vk_group != self->group) {
+     * physical keyboard so that the client sees Ctrl/Alt combinations.
+     * Only send modifiers if the virtual keyboard already has a keymap. */
+    if (self->vk_has_keymap &&
+        (!self->vk_mods_valid || self->vk_depressed != self->mods_depressed || self->vk_latched != self->mods_latched ||
+         self->vk_locked != self->mods_locked || self->vk_group != self->group)) {
         zwp_virtual_keyboard_v1_modifiers(self->virtual_keyboard, self->mods_depressed, self->mods_latched, self->mods_locked, self->group);
         self->vk_depressed = self->mods_depressed;
         self->vk_latched = self->mods_latched;
         self->vk_locked = self->mods_locked;
         self->vk_group = self->group;
         self->vk_mods_valid = 1;
+    } else if (!self->vk_has_keymap) {
+        self->vk_mods_valid = 0;
     }
 
     zwp_virtual_keyboard_v1_key(self->virtual_keyboard, time, keycode, state);
