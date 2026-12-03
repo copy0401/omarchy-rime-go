@@ -40,8 +40,7 @@ type X11Backend struct {
 	mu            sync.Mutex
 	active        bool
 	havePreedit   bool
-	swallowKey    uint32
-	haveSwallow   bool
+	swallowed     swallowedKeys
 	schemaName    string
 	pendingCommit string
 }
@@ -192,10 +191,7 @@ func (b *X11Backend) handleKey(sym, mask, keycode uint32, pressed bool) {
 		// The release of a key that Rime consumed must not reach the
 		// client, otherwise the client would see an unmatched release.
 		b.mu.Lock()
-		drop := b.haveSwallow && b.swallowKey == sym
-		if drop {
-			b.haveSwallow = false
-		}
+		drop := b.swallowed.consumeRelease(sym)
 		b.mu.Unlock()
 
 		if drop {
@@ -241,8 +237,7 @@ func (b *X11Backend) handleKey(sym, mask, keycode uint32, pressed bool) {
 func (b *X11Backend) rememberSwallowed(sym uint32) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.swallowKey = sym
-	b.haveSwallow = true
+	b.swallowed.remember(sym)
 }
 
 // applyContext sends the preedit and the committed text of the Rime
@@ -364,6 +359,7 @@ func omarchyGoX11Focus(focused C.int) {
 	havePreedit := b.havePreedit
 	if focused == 0 {
 		b.havePreedit = false
+		b.swallowed.reset()
 	}
 	b.mu.Unlock()
 

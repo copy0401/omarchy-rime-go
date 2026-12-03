@@ -36,8 +36,7 @@ type WaylandBackend struct {
 	mu            sync.Mutex
 	active        bool
 	havePreedit   bool
-	swallowKey    uint32
-	haveSwallow   bool
+	swallowed     swallowedKeys
 	schemaName    string
 	unavailable   bool
 	pendingCommit string
@@ -215,10 +214,7 @@ func (b *WaylandBackend) handleKey(serial, tm, keycode, state uint32) {
 		// The release of a key that Rime consumed must not reach the
 		// client, otherwise the client would see an unmatched release.
 		b.mu.Lock()
-		drop := b.haveSwallow && b.swallowKey == keycode
-		if drop {
-			b.haveSwallow = false
-		}
+		drop := b.swallowed.consumeRelease(keycode)
 		b.mu.Unlock()
 
 		if drop {
@@ -292,8 +288,7 @@ func (b *WaylandBackend) logEngineState() {
 func (b *WaylandBackend) rememberSwallowed(keycode uint32) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.swallowKey = keycode
-	b.haveSwallow = true
+	b.swallowed.remember(keycode)
 }
 
 // applyContext sends the preedit and the committed text of the Rime
@@ -401,6 +396,7 @@ func omarchyGoDeactivate() {
 	b.active = false
 	havePreedit := b.havePreedit
 	b.havePreedit = false
+	b.swallowed.reset()
 	b.mu.Unlock()
 
 	if havePreedit && b.im != nil {
@@ -425,6 +421,7 @@ func omarchyGoUnavailable() {
 	b.active = false
 	havePreedit := b.havePreedit
 	b.havePreedit = false
+	b.swallowed.reset()
 	wasUnavailable := b.unavailable
 	b.unavailable = true
 	b.mu.Unlock()
