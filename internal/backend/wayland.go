@@ -238,11 +238,13 @@ func (b *WaylandBackend) handleKey(serial, tm, keycode, state uint32) {
 	debugLog("key code=%d sym=0x%x mask=0x%x\n", keycode, sym, uint32(mask))
 
 	if IsModifierKeysym(sym) {
+		C.omarchy_im_set_repeat_consumed(b.im, C.uint32_t(keycode), 0)
 		C.omarchy_im_forward_key(b.im, C.uint32_t(tm), C.uint32_t(keycode), C.uint32_t(state))
 		return
 	}
 
 	if IsToggleShortcut(sym, uint32(mask)) {
+		C.omarchy_im_set_repeat_consumed(b.im, C.uint32_t(keycode), 0)
 		b.toggleASCII()
 		b.rememberSwallowed(keycode)
 		return
@@ -258,11 +260,16 @@ func (b *WaylandBackend) handleKey(serial, tm, keycode, state uint32) {
 		// Rime did not consume the key, hand it over to the client.
 		debugLog("key not consumed, forwarding it\n")
 		b.logEngineState()
+		// The client repeats forwarded keys itself; do not double them.
+		C.omarchy_im_set_repeat_consumed(b.im, C.uint32_t(keycode), 0)
 		C.omarchy_im_forward_key(b.im, C.uint32_t(tm), C.uint32_t(keycode), C.uint32_t(state))
 		return
 	}
 
 	debugLog("key consumed, preedit=%q commit=%q\n", ctx.Composition.Preedit, ctx.Commit)
+	// Rime consumed the key: holding it (Backspace, the arrows) has to
+	// repeat, the compositor does not repeat keys into a keyboard grab.
+	C.omarchy_im_set_repeat_consumed(b.im, C.uint32_t(keycode), 1)
 	b.rememberSwallowed(keycode)
 	b.applyContext(ctx)
 }

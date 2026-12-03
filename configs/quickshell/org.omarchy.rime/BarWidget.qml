@@ -55,7 +55,6 @@ BarWidget {
 
   readonly property string details: {
     var lines = []
-    if (composing) lines.push("Rime: " + preedit)
     if (candidateList !== "") lines.push(candidateList)
     if (paging) lines.push("Page: " + page)
     if (input.schema) lines.push("Schema: " + input.schema)
@@ -137,15 +136,9 @@ BarWidget {
       onWheelMoved: delta => root.turnPage(delta < 0)
     }
 
-    Text {
-      visible: root.composing && root.preedit !== ""
-      text: root.preedit
-      color: root.baseColor
-      font.family: button.fontFamily
-      font.pixelSize: Style.font.caption
-      // Row lays out x only, so centre y by hand.
-      y: (button.height - height) / 2
-    }
+    // The typed code (preedit) is deliberately not shown: it lives in the
+    // text field the user is typing in, repeating it on the bar would only
+    // double it.
 
     Repeater {
       // An integer model makes modelData the index; hand the Repeater the

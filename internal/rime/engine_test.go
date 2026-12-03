@@ -256,3 +256,63 @@ func TestSyncUserDataKeepsTheASCIIMode(t *testing.T) {
 		t.Error("the session should still be in the ASCII mode")
 	}
 }
+
+func TestSelectLabelsFromSchemaConfig(t *testing.T) {
+	engine := newTestEngine(t)
+
+	// bopomofo_tw ships menu/alternative_select_keys: ABCDEFGHIJ.
+	if err := engine.SelectSchema("bopomofo_tw"); err != nil {
+		t.Fatalf("SelectSchema: %v", err)
+	}
+
+	labels, err := engine.SelectLabels()
+	if err != nil {
+		t.Fatalf("SelectLabels: %v", err)
+	}
+	if len(labels) == 0 || labels[0] != "A" {
+		t.Fatalf("SelectLabels = %v, want it to start with A", labels)
+	}
+
+	// A schema without alternative keys or labels numbers the candidates:
+	// the engine reports no labels at all.
+	if err := engine.SelectSchema("luna_pinyin"); err != nil {
+		t.Fatalf("SelectSchema: %v", err)
+	}
+	labels, err = engine.SelectLabels()
+	if err != nil {
+		t.Fatalf("SelectLabels: %v", err)
+	}
+	if labels != nil {
+		t.Fatalf("SelectLabels = %v, want none for luna_pinyin", labels)
+	}
+}
+
+func TestSelectLabelsFollowsTheDeployment(t *testing.T) {
+	engine := newTestEngine(t)
+
+	if err := engine.SelectSchema("luna_pinyin"); err != nil {
+		t.Fatalf("SelectSchema: %v", err)
+	}
+	if labels, err := engine.SelectLabels(); err != nil || labels != nil {
+		t.Fatalf("SelectLabels = %v (%v), want none", labels, err)
+	}
+
+	// A patch gives the schema alternative select keys; the deployment has
+	// to run before the new labels show up.
+	userDir := engine.userDir
+	patch := "patch:\n  menu/alternative_select_keys: qwerty\n"
+	if err := os.WriteFile(filepath.Join(userDir, "luna_pinyin.custom.yaml"), []byte(patch), 0644); err != nil {
+		t.Fatalf("write the patch: %v", err)
+	}
+	if err := engine.Reload(); err != nil {
+		t.Fatalf("Reload: %v", err)
+	}
+
+	labels, err := engine.SelectLabels()
+	if err != nil {
+		t.Fatalf("SelectLabels: %v", err)
+	}
+	if len(labels) != 6 || labels[0] != "q" {
+		t.Fatalf("SelectLabels = %v, want q w e r t y", labels)
+	}
+}

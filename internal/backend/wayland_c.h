@@ -40,6 +40,12 @@ int omarchy_im_dispatch_pending(omarchy_rime_im *im);
 /* Flush pending requests to the compositor. */
 int omarchy_im_flush(omarchy_rime_im *im);
 
+/* Arm or disarm the key repeat of a held key: the engine consumed the press
+ * (1) and the key must repeat while it is held, or it was forwarded (0) and
+ * the client does the repeating.  Call from the event loop thread (the key
+ * handler). */
+void omarchy_im_set_repeat_consumed(omarchy_rime_im *im, uint32_t key, int consumed);
+
 /* Whether a text input currently requested the input method. */
 int omarchy_im_is_active(const omarchy_rime_im *im);
 

@@ -102,6 +102,39 @@ static Bool api_select_schema(RimeApi* api, RimeSessionId session_id, const char
     return False;
 }
 
+static Bool api_schema_open(RimeApi* api, const char* schema_id, RimeConfig* config) {
+    if (api && api->schema_open) return api->schema_open(schema_id, config);
+    return False;
+}
+
+static void api_config_close(RimeApi* api, RimeConfig* config) {
+    if (api && api->config_close) api->config_close(config);
+}
+
+static Bool api_config_get_string(RimeApi* api, RimeConfig* config, const char* key, char* value, size_t buffer_size) {
+    if (api && api->config_get_string) return api->config_get_string(config, key, value, buffer_size);
+    return False;
+}
+
+static const char* api_config_get_cstring(RimeApi* api, RimeConfig* config, const char* key) {
+    if (api && api->config_get_cstring) return api->config_get_cstring(config, key);
+    return NULL;
+}
+
+static Bool api_config_begin_list(RimeApi* api, RimeConfigIterator* iterator, RimeConfig* config, const char* key) {
+    if (api && api->config_begin_list) return api->config_begin_list(iterator, config, key);
+    return False;
+}
+
+static Bool api_config_next(RimeApi* api, RimeConfigIterator* iterator) {
+    if (api && api->config_next) return api->config_next(iterator);
+    return False;
+}
+
+static void api_config_end(RimeApi* api, RimeConfigIterator* iterator) {
+    if (api && api->config_end) api->config_end(iterator);
+}
+
 static Bool api_select_candidate_on_current_page(RimeApi* api, RimeSessionId session_id, size_t index) {
     if (api && api->select_candidate_on_current_page) return api->select_candidate_on_current_page(session_id, index);
     return False;
@@ -179,6 +212,13 @@ type Engine struct {
 	// data is synced.
 	schemaID  string
 	asciiMode bool
+
+	// The selection labels of the current schema, read from its
+	// configuration (menu/alternative_select_labels or the characters of
+	// menu/alternative_select_keys).  Cached per schema id.
+	labelsSchema string
+	labelsLoaded bool
+	labels       []string
 }
 
 // Config holds the paths needed to initialize the engine.
@@ -395,6 +435,78 @@ func (e *Engine) GetContext() (*Context, error) {
 	}
 
 	return e.getContext()
+}
+
+// SelectLabels returns the selection labels of the current schema, read from
+// the schema configuration: menu/alternative_select_labels (a list of
+// per-candidate labels), or the characters of menu/alternative_select_keys.
+// Nil means the schema has none and the candidates are numbered 1..n.
+//
+// The result is cached per schema; Reload drops the cache because a
+// deployment can change the configuration.
+func (e *Engine) SelectLabels() ([]string, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if !e.initialized {
+		return nil, errors.New("engine not initialized")
+	}
+	if e.labelsLoaded && e.labelsSchema == e.schemaID {
+		return e.labels, nil
+	}
+
+	labels := e.readSelectLabels(e.schemaID)
+	e.labels = labels
+	e.labelsSchema = e.schemaID
+	e.labelsLoaded = true
+	return labels, nil
+}
+
+// readSelectLabels reads the selection labels of a schema from its deployed
+// configuration (must hold lock).
+func (e *Engine) readSelectLabels(schemaID string) []string {
+	if schemaID == "" {
+		return nil
+	}
+
+	schemaIDC := C.CString(schemaID)
+	defer C.free(unsafe.Pointer(schemaIDC))
+
+	var config C.RimeConfig
+	if C.api_schema_open(e.api, schemaIDC, &config) == 0 {
+		return nil
+	}
+	defer C.api_config_close(e.api, &config)
+
+	labelsKey := C.CString("menu/alternative_select_labels")
+	defer C.free(unsafe.Pointer(labelsKey))
+	keysKey := C.CString("menu/alternative_select_keys")
+	defer C.free(unsafe.Pointer(keysKey))
+
+	var labels []string
+
+	// menu/alternative_select_labels: one label per candidate, as a list.
+	var iterator C.RimeConfigIterator
+	if C.api_config_begin_list(e.api, &iterator, &config, labelsKey) != 0 {
+		for C.api_config_next(e.api, &iterator) != 0 {
+			if value := C.api_config_get_cstring(e.api, &config, iterator.path); value != nil {
+				labels = append(labels, C.GoString(value))
+			}
+		}
+		C.api_config_end(e.api, &iterator)
+	}
+	if len(labels) > 0 {
+		return labels
+	}
+
+	// menu/alternative_select_keys: one label per character ("asdfghjkl").
+	var buffer [256]C.char
+	if C.api_config_get_string(e.api, &config, keysKey, &buffer[0], C.size_t(len(buffer))) != 0 {
+		for _, char := range C.GoString(&buffer[0]) {
+			labels = append(labels, string(char))
+		}
+	}
+	return labels
 }
 
 // cBool converts a Go bool to the librime Bool type.
@@ -742,6 +854,10 @@ func (e *Engine) Reload() error {
 		C.api_destroy_session(e.api, e.sessionID)
 		e.sessionID = 0
 	}
+
+	// The deployment may have changed the schema configuration, the cached
+	// selection labels have to be read again.
+	e.labelsLoaded = false
 	return e.createSession()
 }
 

@@ -72,6 +72,17 @@ struct omarchy_rime_im {
     int available;
     int have_keymap;
 
+    /* Key repeat: input-method-v2 does not repeat keys itself, the grab is
+     * told the rate and the delay and the input method does the repeating
+     * (the way fcitx5 does it).  Only keys the engine consumed repeat, so
+     * omarchy_im_set_repeat_consumed() arms the timer from the Go side. */
+    int32_t repeat_rate;      /* characters per second, <= 0 disables */
+    int32_t repeat_delay;     /* milliseconds before the first repeat */
+    uint32_t repeat_key;      /* Wayland keycode of the key being held */
+    uint32_t repeat_serial;   /* serial of the key press */
+    int repeat_armed;         /* the press was consumed by the engine */
+    int64_t repeat_deadline;  /* monotonic ms of the next synthetic press */
+
     /* The compositor refuses a second input method.  When the previous
      * owner of the seat is still shutting down, the new input method is
      * rejected with the "unavailable" event.  The object is created again
@@ -257,6 +268,17 @@ static void grab_keymap(void *data, struct zwp_input_method_keyboard_grab_v2 *gr
 static void grab_key(void *data, struct zwp_input_method_keyboard_grab_v2 *grab, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
     (void)grab;
     omarchy_rime_im *self = data;
+
+    if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+        self->repeat_key = key;
+        self->repeat_serial = serial;
+        self->repeat_armed = 0;
+        self->repeat_deadline = now_ms() + self->repeat_delay;
+    } else if (key == self->repeat_key) {
+        self->repeat_key = 0;
+        self->repeat_armed = 0;
+    }
+
     omarchyGoKey(serial, time, key, state);
 }
 
@@ -279,8 +301,37 @@ static void grab_modifiers(void *data, struct zwp_input_method_keyboard_grab_v2 
 static void grab_repeat_info(void *data, struct zwp_input_method_keyboard_grab_v2 *grab, int32_t rate, int32_t delay) {
     (void)data;
     (void)grab;
-    (void)rate;
-    (void)delay;
+    omarchy_rime_im *self = data;
+    self->repeat_rate = rate;
+    self->repeat_delay = delay;
+}
+
+/* Fire the synthetic key presses of a held-down key.  Called from the event
+ * loop only, the repeat looks like a normal key event to the engine. */
+static void fire_repeat(omarchy_rime_im *self) {
+    if (!self->repeat_armed || !self->repeat_key || self->repeat_rate <= 0)
+        return;
+
+    int64_t now = now_ms();
+    if (now < self->repeat_deadline)
+        return;
+
+    int interval = 1000 / self->repeat_rate;
+    if (interval < 15)
+        interval = 15;
+
+    omarchyGoKey(self->repeat_serial, (uint32_t)now, self->repeat_key,
+                 WL_KEYBOARD_KEY_STATE_PRESSED);
+    self->repeat_deadline = now + interval;
+}
+
+/* Arm or disarm the repeat of a key: the engine consumed the press (1) so
+ * holding the key has to repeat it, or it was forwarded (0) and the client
+ * does the repeating. */
+void omarchy_im_set_repeat_consumed(omarchy_rime_im *im, uint32_t key, int consumed) {
+    if (!im || key != im->repeat_key)
+        return;
+    im->repeat_armed = consumed ? 1 : 0;
 }
 
 static const struct zwp_input_method_keyboard_grab_v2_listener grab_listener = {
@@ -309,6 +360,10 @@ static void grab_keyboard(omarchy_rime_im *self) {
 static void release_keyboard(omarchy_rime_im *self) {
     if (!self->keyboard_grab)
         return;
+
+    /* No grab, no key repeat. */
+    self->repeat_key = 0;
+    self->repeat_armed = 0;
 
     zwp_input_method_keyboard_grab_v2_release(self->keyboard_grab);
     self->keyboard_grab = NULL;
@@ -465,6 +520,17 @@ int omarchy_im_poll(omarchy_rime_im *self, int timeout_ms) {
      * new one is registered. */
     retry_input_method(self);
 
+    /* A held-down key that the engine consumed repeats at the rate the
+     * compositor announced; do not sleep past the next synthetic press. */
+    int64_t wait = timeout_ms;
+    if (self->repeat_armed && self->repeat_key && self->repeat_rate > 0) {
+        int64_t until = self->repeat_deadline - now_ms();
+        if (until < 0)
+            wait = 0;
+        else if (until < wait)
+            wait = until;
+    }
+
     /* Prepare the display for reading.  The compositor may have queued
      * events that still have to be dispatched, in that case the call fails
      * and the events are dispatched first. */
@@ -478,7 +544,7 @@ int omarchy_im_poll(omarchy_rime_im *self, int timeout_ms) {
     pfd.events = POLLIN;
     pfd.revents = 0;
 
-    int rc = poll(&pfd, 1, timeout_ms);
+    int rc = poll(&pfd, 1, (int)wait);
     if (rc < 0) {
         wl_display_cancel_read(self->display);
         return (errno == EINTR) ? 0 : -1;
@@ -486,6 +552,7 @@ int omarchy_im_poll(omarchy_rime_im *self, int timeout_ms) {
 
     if (rc == 0) {
         wl_display_cancel_read(self->display);
+        fire_repeat(self);
         return 0;
     }
 
@@ -495,6 +562,7 @@ int omarchy_im_poll(omarchy_rime_im *self, int timeout_ms) {
     if (wl_display_dispatch_pending(self->display) < 0)
         return -1;
 
+    fire_repeat(self);
     return 1;
 }
 

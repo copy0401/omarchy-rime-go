@@ -328,20 +328,20 @@ func main() {
 					preedit = ctx.Composition.Preedit
 					if len(ctx.Menu.Candidates) > 0 {
 						menu.Candidates = make([]string, len(ctx.Menu.Candidates))
-						menu.SelectLabels = make([]string, len(ctx.Menu.Candidates))
 						for i, c := range ctx.Menu.Candidates {
 							menu.Candidates[i] = c.Text
-							label := ""
-							if i < len(ctx.Menu.SelectLabels) {
-								label = ctx.Menu.SelectLabels[i]
-							}
-							menu.SelectLabels[i] = label
 						}
 					}
 					menu.Highlight = ctx.Menu.Highlighted
 					menu.PageSize = ctx.Menu.PageSize
 					menu.PageNo = ctx.Menu.PageNo
 					menu.IsLastPage = ctx.Menu.IsLastPage
+				}
+				// The labels come from the schema configuration
+				// (menu/alternative_select_labels, then the characters of
+				// menu/alternative_select_keys), not from the context.
+				if menu.SelectLabels, err = engine.SelectLabels(); err != nil {
+					menu.SelectLabels = nil
 				}
 
 				asciiMode := status.IsASCIIMode
