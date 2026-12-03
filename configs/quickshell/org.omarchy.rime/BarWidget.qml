@@ -26,6 +26,12 @@ BarWidget {
   property var input: ({})
 
   readonly property string statePath: Quickshell.env("OMARCHY_RIME_STATE") || "/dev/shm/omarchy-rime-go-bar.json"
+  // The Rime console writes the font of this widget to a small JSON file:
+  // the widget is a separate program and cannot read the console's settings.
+  readonly property string settingsPath: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") || "") + "/.config") + "/omarchy-rime-go/bar.json"
+  readonly property var barSettings: ({})
+  readonly property string fontFamily: String(barSettings.fontFamily || "")
+  readonly property int fontSize: Number(barSettings.fontSize || 0)
   readonly property string preedit: String(input.preedit || "")
   readonly property var candidates: input.candidates || []
   readonly property var selectLabels: input.selectLabels || []
@@ -44,6 +50,12 @@ BarWidget {
   readonly property bool lastPage: input.lastPage === true
   // Paging is only worth a marker when there is somewhere to go.
   readonly property bool paging: composing && shownCount > 0 && !(page === 1 && lastPage)
+
+  // The font of the candidates: the theme font unless the Rime console
+  // configured one.
+  readonly property string textFontFamily: fontFamily !== "" ? fontFamily
+                                                            : (bar && bar.fontFamily ? bar.fontFamily : Style.font.family)
+  readonly property int textFontSize: fontSize > 0 ? fontSize : Style.font.caption
 
   // The bar paints dark text on a light background (and the reverse in the
   // dark theme); the marked candidate takes the theme accent so it stands
@@ -84,6 +96,18 @@ BarWidget {
     }
   }
 
+  function readSettings(raw) {
+    if (!raw || !raw.trim()) {
+      barSettings = ({})
+      return
+    }
+    try {
+      barSettings = JSON.parse(raw)
+    } catch (error) {
+      barSettings = ({})
+    }
+  }
+
   function turnPage(back) {
     if (bar) bar.run("omarchy-rime --page " + (back ? "back" : "next"))
   }
@@ -98,9 +122,10 @@ BarWidget {
 
   // The wheel turns the page wherever it is over the widget; the badge has
   // its own wheel handling, routed through onWheelMoved below.
+  // Scroll UP (negative delta) -> next page; Scroll DOWN (positive delta) -> previous page.
   WheelHandler {
     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-    onWheel: event => root.turnPage(event.angleDelta.y < 0)
+    onWheel: event => root.turnPage(event.angleDelta.y > 0)
   }
 
   FileView {
@@ -115,6 +140,17 @@ BarWidget {
     onFileChanged: reload()
   }
 
+  // The font the Rime console configured for this widget.
+  FileView {
+    id: settingsFile
+    path: root.settingsPath
+    watchChanges: true
+    printErrors: false
+    onLoaded: root.readSettings(text())
+    onLoadFailed: root.readSettings("")
+    onFileChanged: reload()
+  }
+
   Row {
     id: strip
     anchors.verticalCenter: parent.verticalCenter
@@ -126,7 +162,8 @@ BarWidget {
       id: button
       bar: root.bar
       text: root.label
-      fontSize: Style.font.caption
+      fontSize: root.textFontSize
+      fontFamily: root.textFontFamily
       horizontalMargin: 2
       tooltipText: root.details
       onPressed: function (pressedButton) {
@@ -134,7 +171,8 @@ BarWidget {
         // opens the console, so a stray left click does not summon a window.
         if (pressedButton === Qt.RightButton && root.bar) root.bar.run("omarchy-rime-go")
       }
-      onWheelMoved: delta => root.turnPage(delta < 0)
+      // delta > 0 means scroll down -> back page
+      onWheelMoved: delta => root.turnPage(delta > 0)
     }
 
     // The typed code (preedit) is deliberately not shown: it lives in the
@@ -167,8 +205,8 @@ BarWidget {
           y: (candidateDelegate.height - height) / 2
           text: candidateDelegate.mark
           color: candidateDelegate.marked ? root.markColor : root.mutedColor
-          font.family: button.fontFamily
-          font.pixelSize: Style.font.caption
+          font.family: root.textFontFamily
+          font.pixelSize: root.textFontSize
         }
 
         Text {
@@ -179,8 +217,8 @@ BarWidget {
           // The selected candidate is underlined in the accent colour; it
           // keeps the normal weight so the bar does not start to wobble.
           color: candidateDelegate.marked ? root.markColor : root.baseColor
-          font.family: button.fontFamily
-          font.pixelSize: Style.font.caption
+          font.family: root.textFontFamily
+          font.pixelSize: root.textFontSize
           font.underline: candidateDelegate.marked
         }
 
@@ -197,8 +235,8 @@ BarWidget {
       // Where you are in the candidate list: ‹1/2› with current and total pages.
       text: "‹" + root.page + "/" + root.totalPages + "›"
       color: root.mutedColor
-      font.family: button.fontFamily
-      font.pixelSize: Style.font.caption
+      font.family: root.textFontFamily
+      font.pixelSize: root.textFontSize
       y: (button.height - height) / 2
     }
   }

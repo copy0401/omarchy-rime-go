@@ -3,9 +3,13 @@
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QDesktopServices>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontDatabase>
 #include <QGuiApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
 #include <QSettings>
 #include <QStandardPaths>
@@ -33,6 +37,16 @@ Backend::Backend(QObject *parent) : QObject(parent) {
             m_engine.selectSchema(schema);
         m_statusEnabled = settings.value("publishStatus", settings.value("waybar", false)).toBool();
     }
+
+    // The font of the Quickshell bar widget is a setting of this console:
+    // the widget is a separate program and cannot read QSettings.
+    QSettings settings;
+    m_barFontFamily = settings.value("barFontFamily", "").toString();
+    m_barFontSize = settings.value("barFontSize", 0).toInt();
+    m_fontFamilies.clear();
+    const QStringList families = QFontDatabase::families();
+    for (const QString &family : families)
+        m_fontFamilies.append(family);    writeBarSettings();
 
     connect(&m_deployWatcher, &QFutureWatcher<void>::finished, this, [this] {
         m_deploying = false;
@@ -310,4 +324,58 @@ void Backend::refreshSession() {
     m_daemonRunning = daemon;
     if (changed)
         emit stateChanged();
+}
+
+void Backend::setBarFontFamily(const QString &family) {
+    if (m_barFontFamily == family)
+        return;
+    m_barFontFamily = family;
+    QSettings().setValue("barFontFamily", family);
+    writeBarSettings();
+    emit stateChanged();
+}
+
+void Backend::setBarFontSize(int size) {
+    if (m_barFontSize == size)
+        return;
+    m_barFontSize = size;
+    QSettings().setValue("barFontSize", size);
+    writeBarSettings();
+    emit stateChanged();
+}
+
+void Backend::resetBarFont() {
+    m_barFontFamily.clear();
+    m_barFontSize = 0;
+    QSettings().remove("barFontFamily");
+    QSettings().remove("barFontSize");
+    writeBarSettings();
+    emit stateChanged();
+}
+
+// The bar widget is a separate program, it cannot read the console's
+// QSettings.  The font settings are therefore written to a small JSON file
+// that the widget watches.
+QString Backend::barSettingsPath() const {
+    return QDir(QStandardPaths::writableLocation(QStandardPaths::ConfigLocation))
+        .filePath("omarchy-rime-go/bar.json");
+}
+
+void Backend::writeBarSettings() {
+    const QString path = barSettingsPath();
+    QDir().mkpath(QFileInfo(path).absolutePath());
+
+    QJsonObject settings;
+    if (!m_barFontFamily.isEmpty())
+        settings.insert("fontFamily", m_barFontFamily);
+    if (m_barFontSize > 0)
+        settings.insert("fontSize", m_barFontSize);
+
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        qWarning("Could not write the bar settings to %s: %s", qPrintable(path),
+                 qPrintable(file.errorString()));
+        return;
+    }
+    file.write(QJsonDocument(settings).toJson(QJsonDocument::Indented));
 }

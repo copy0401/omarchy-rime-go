@@ -145,6 +145,21 @@ static Bool api_change_page(RimeApi* api, RimeSessionId session_id, Bool backwar
     return False;
 }
 
+// The candidate list iterator walks the whole menu, across all pages.
+static Bool api_candidate_list_begin(RimeApi* api, RimeSessionId session_id, RimeCandidateListIterator* iterator) {
+    if (api && api->candidate_list_begin) return api->candidate_list_begin(session_id, iterator);
+    return False;
+}
+
+static Bool api_candidate_list_next(RimeApi* api, RimeCandidateListIterator* iterator) {
+    if (api && api->candidate_list_next) return api->candidate_list_next(iterator);
+    return False;
+}
+
+static void api_candidate_list_end(RimeApi* api, RimeCandidateListIterator* iterator) {
+    if (api && api->candidate_list_end) api->candidate_list_end(iterator);
+}
+
 static void api_set_option(RimeApi* api, RimeSessionId session_id, const char* option, Bool value) {
     if (api && api->set_option) api->set_option(session_id, option, value);
 }
@@ -219,6 +234,14 @@ type Engine struct {
 	labelsSchema string
 	labelsLoaded bool
 	labels       []string
+
+	// The number of candidates of the whole menu, across all pages.
+	// Rime's menu.num_candidates only holds the candidates of the current
+	// page, so the full list has to be walked with the candidate list
+	// iterator.  The result is cached because it only changes when the
+	// composition changes.
+	totalCandidates int
+	totalForPreedit string
 }
 
 // Config holds the paths needed to initialize the engine.
@@ -423,6 +446,7 @@ func (e *Engine) ClearComposition() (*Context, error) {
 	}
 
 	C.api_clear_composition(e.api, e.sessionID)
+	e.resetTotalCandidates()
 	return e.getContext()
 }
 
@@ -859,6 +883,7 @@ func (e *Engine) Reload() error {
 	// The deployment may have changed the schema configuration, the cached
 	// selection labels have to be read again.
 	e.labelsLoaded = false
+	e.resetTotalCandidates()
 	return e.createSession()
 }
 
@@ -884,6 +909,7 @@ func (e *Engine) SyncUserData() error {
 
 	// The sync destroyed the session, a new one is needed.
 	e.sessionID = 0
+	e.resetTotalCandidates()
 	return e.ensureSession()
 }
 
@@ -895,11 +921,71 @@ func (e *Engine) Close() {
 	if e.sessionID != 0 {
 		e.sessionID = 0
 	}
+	e.resetTotalCandidates()
 
 	if e.initialized {
 		C.api_finalize(e.api)
 		e.initialized = false
 	}
+}
+
+// menuTotalCandidates returns the number of candidates of the whole menu,
+// across all pages.
+//
+// Rime's RimeMenu.num_candidates only holds the candidates of the current
+// page (it never exceeds menu/page_size), so it cannot be used to compute
+// the number of pages.  Two sources give the real total:
+//
+//   - on the last page every earlier page was full, so the page number and
+//     the number of candidates on that page add up to the total;
+//   - otherwise the full candidate list has to be walked with the candidate
+//     list iterator (this is what fcitx5-rime does as well).
+//
+// The result of the walk is cached: the candidate list only changes when the
+// composition changes.
+func (e *Engine) menuTotalCandidates(preedit string, pageSize, pageNo, pageCands int, isLastPage bool) int {
+	if isLastPage && pageSize > 0 {
+		total := pageNo*pageSize + pageCands
+		e.totalCandidates = total
+		e.totalForPreedit = preedit
+		return total
+	}
+
+	if e.totalCandidates > 0 && e.totalForPreedit == preedit {
+		return e.totalCandidates
+	}
+
+	total := e.countCandidates()
+	e.totalCandidates = total
+	e.totalForPreedit = preedit
+	return total
+}
+
+// countCandidates walks the whole candidate list of the current menu and
+// returns the number of candidates in it.
+func (e *Engine) countCandidates() int {
+	if e.sessionID == 0 {
+		return 0
+	}
+
+	var iter C.RimeCandidateListIterator
+	if C.api_candidate_list_begin(e.api, e.sessionID, &iter) == 0 {
+		return 0
+	}
+	defer C.api_candidate_list_end(e.api, &iter)
+
+	count := 0
+	for C.api_candidate_list_next(e.api, &iter) != 0 {
+		count++
+	}
+	return count
+}
+
+// resetTotalCandidates forgets the cached candidate total.  It has to be
+// called whenever the composition ends or the session is rebuilt.
+func (e *Engine) resetTotalCandidates() {
+	e.totalCandidates = 0
+	e.totalForPreedit = ""
 }
 
 // convertContext converts a C RimeContext to Go Context.
@@ -916,18 +1002,26 @@ func (e *Engine) convertContext(cctx *C.RimeContext) *Context {
 
 	// Menu / Candidates
 	if cctx.menu.num_candidates > 0 {
-		totalCands := int(cctx.menu.num_candidates)
-		ctx.Menu.TotalCandidates = totalCands
+		pageSize := int(cctx.menu.page_size)
+		pageNo := int(cctx.menu.page_no)
+		pageCands := int(cctx.menu.num_candidates)
+		isLastPage := cctx.menu.is_last_page != 0
+
+		// menu.num_candidates only counts the candidates of the *current*
+		// page, so the number of pages has to be derived from the size of
+		// the whole menu.
+		ctx.Menu.TotalCandidates = e.menuTotalCandidates(ctx.Composition.Preedit, pageSize, pageNo, pageCands, isLastPage)
+
 		// The context's candidates array only contains the current page.
-		n := int(cctx.menu.page_size)
-		if n > totalCands {
-			n = totalCands
+		n := pageSize
+		if n > pageCands {
+			n = pageCands
 		}
 		ctx.Menu.Candidates = make([]Candidate, n)
 		ctx.Menu.Highlighted = int(cctx.menu.highlighted_candidate_index)
 		ctx.Menu.PageSize = int(cctx.menu.page_size)
-		ctx.Menu.PageNo = int(cctx.menu.page_no)
-		ctx.Menu.IsLastPage = cctx.menu.is_last_page != 0
+		ctx.Menu.PageNo = pageNo
+		ctx.Menu.IsLastPage = isLastPage
 
 		// Select labels - from context.select_labels (char**)
 		if cctx.select_labels != nil {
@@ -951,6 +1045,10 @@ func (e *Engine) convertContext(cctx *C.RimeContext) *Context {
 				Comment: C.GoString(cand.comment),
 			}
 		}
+	} else {
+		// The menu is empty: the composition ended, the cached candidate
+		// total belongs to it and must not be reused for the next one.
+		e.resetTotalCandidates()
 	}
 
 	// Commit text

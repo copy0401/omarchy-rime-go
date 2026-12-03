@@ -257,6 +257,58 @@ func TestSyncUserDataKeepsTheASCIIMode(t *testing.T) {
 	}
 }
 
+// The number of candidates Rime reports in menu.num_candidates only covers
+// the current page, so the total (and with it the number of pages) has to be
+// derived from the whole candidate list.
+func TestTotalCandidatesCoverAllPages(t *testing.T) {
+	engine := newTestEngine(t)
+
+	for _, letter := range []uint32{'n', 'i', 'h', 'a', 'o'} {
+		if _, err := engine.ProcessKey(letter, 0); err != nil {
+			t.Fatalf("ProcessKey(%q): %v", letter, err)
+		}
+	}
+
+	ctx, err := engine.GetContext()
+	if err != nil {
+		t.Fatalf("GetContext: %v", err)
+	}
+	if ctx.Menu.PageSize <= 0 {
+		t.Fatalf("the menu has no page size: %+v", ctx.Menu)
+	}
+	if len(ctx.Menu.Candidates) == 0 {
+		t.Fatal("the candidate list is empty")
+	}
+	if ctx.Menu.TotalCandidates < len(ctx.Menu.Candidates) {
+		t.Errorf("the total %d is smaller than the %d candidates of the current page",
+			ctx.Menu.TotalCandidates, len(ctx.Menu.Candidates))
+	}
+
+	pages := (ctx.Menu.TotalCandidates + ctx.Menu.PageSize - 1) / ctx.Menu.PageSize
+	if pages < 2 {
+		t.Errorf("the menu has %d candidates, %d per page, but only %d page(s)",
+			ctx.Menu.TotalCandidates, ctx.Menu.PageSize, pages)
+	}
+
+	// Walking to the last page has to report the same total.
+	total := ctx.Menu.TotalCandidates
+	for i := 0; i < pages+1 && !ctx.Menu.IsLastPage; i++ {
+		if err := engine.ChangePage(false); err != nil {
+			t.Fatalf("ChangePage: %v", err)
+		}
+		ctx, err = engine.GetContext()
+		if err != nil {
+			t.Fatalf("GetContext: %v", err)
+		}
+	}
+	if !ctx.Menu.IsLastPage {
+		t.Fatal("the last page was not reached")
+	}
+	if ctx.Menu.TotalCandidates != total {
+		t.Errorf("the total on the last page is %d, want %d", ctx.Menu.TotalCandidates, total)
+	}
+}
+
 func TestSelectLabelsFromSchemaConfig(t *testing.T) {
 	engine := newTestEngine(t)
 

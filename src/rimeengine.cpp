@@ -140,7 +140,7 @@ RimeEngine::Snapshot RimeEngine::snapshot() const {
         result.pageSize = context.menu.page_size;
         result.pageNo = context.menu.page_no;
         result.isLastPage = context.menu.is_last_page;
-        result.totalCandidates = context.menu.num_candidates;
+        result.totalCandidates = totalCandidates(context, result.preedit);
         for (int i = 0; i < context.menu.num_candidates; ++i) {
             const auto &candidate = context.menu.candidates[i];
             Candidate item;
@@ -153,9 +153,51 @@ RimeEngine::Snapshot RimeEngine::snapshot() const {
             result.selectLabels.append(item.label);
         }
         m_api->free_context(&context);
+    } else {
+        // No menu: the composition ended, the cached total must not be
+        // reused for the next one.
+        m_totalCandidates = 0;
+        m_totalForPreedit.clear();
     }
 
     return result;
+}
+
+// Rime's menu.num_candidates only holds the candidates of the *current* page
+// (it never exceeds menu/page_size), so it cannot be used to compute the
+// number of pages.  Two sources give the real total:
+//
+//   - on the last page every earlier page was full, so the page number and
+//     the number of candidates on that page add up to the total;
+//   - otherwise the whole candidate list is walked with the candidate list
+//     iterator (this is what fcitx5-rime does as well).
+//
+// The walk is cached: the candidate list only changes with the composition.
+int RimeEngine::totalCandidates(const RimeContext &context, const QString &preedit) const {
+    const int pageSize = context.menu.page_size;
+    const int pageNo = context.menu.page_no;
+    const int pageCands = context.menu.num_candidates;
+
+    if (context.menu.is_last_page && pageSize > 0) {
+        const int total = pageNo * pageSize + pageCands;
+        m_totalCandidates = total;
+        m_totalForPreedit = preedit;
+        return total;
+    }
+
+    if (m_totalCandidates > 0 && m_totalForPreedit == preedit)
+        return m_totalCandidates;
+
+    int total = 0;
+    RimeCandidateListIterator iter = {0};
+    if (m_api->candidate_list_begin(m_session, &iter)) {
+        while (m_api->candidate_list_next(&iter))
+            ++total;
+        m_api->candidate_list_end(&iter);
+    }
+    m_totalCandidates = total;
+    m_totalForPreedit = preedit;
+    return total;
 }
 
 bool RimeEngine::processKey(int keysym, int mask) {

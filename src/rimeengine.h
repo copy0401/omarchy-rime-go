@@ -62,6 +62,9 @@ public:
     bool selectCandidate(int index);
     bool changePage(bool backward);
 
+    // The number of candidates of the whole menu, across all pages.
+    int totalCandidates(const RimeContext &context, const QString &preedit) const;
+
     void setOption(const QString &name, bool value);
     bool option(const QString &name) const;
 
@@ -77,4 +80,10 @@ private:
     QString m_userDir;
     QString m_sharedDir;
     QVariantList m_schemas;
+
+    // The number of candidates of the whole menu, across all pages.  Rime's
+    // menu.num_candidates only holds the current page, so the full list has
+    // to be walked; the result is cached until the composition changes.
+    mutable int m_totalCandidates = 0;
+    mutable QString m_totalForPreedit;
 };

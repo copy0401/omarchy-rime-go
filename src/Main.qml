@@ -543,6 +543,78 @@ ApplicationWindow {
                                 }
                             }
 
+                            // The font of the Quickshell bar widget.  The widget
+                            // is a separate program, the console writes the
+                            // choice to a small JSON file it watches.
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Text {
+                                    text: qsTr("Bar font")
+                                    color: theme.muted
+                                    font.pixelSize: 11
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                ComboBox {
+                                    id: barFontFamily
+                                    Layout.preferredWidth: 150
+                                    Layout.minimumWidth: 90
+                                    focusPolicy: Qt.NoFocus
+                                    font.pixelSize: 11
+                                    model: [""] + backend.fontFamilies
+                                    textRole: "modelData"
+                                    displayText: currentIndex === 0 ? qsTr("Theme font") : currentText
+                                    currentIndex: {
+                                        if (backend.barFontFamily === "")
+                                            return 0
+                                        var index = model.indexOf(backend.barFontFamily)
+                                        return index < 0 ? 0 : index
+                                    }
+                                    onActivated: backend.setBarFontFamily(currentIndex === 0 ? "" : currentText)
+                                }
+
+                                SpinBox {
+                                    id: barFontSize
+                                    Layout.preferredWidth: 82
+                                    focusPolicy: Qt.NoFocus
+                                    font.pixelSize: 11
+                                    from: 0
+                                    to: 32
+                                    editable: true
+                                    value: backend.barFontSize
+                                    // 0 means: use the font size of the theme.
+                                    textFromValue: function (value) {
+                                        return value === 0 ? qsTr("Auto") : value
+                                    }
+                                    valueFromText: function (text) {
+                                        var parsed = parseInt(text)
+                                        return isNaN(parsed) ? 0 : parsed
+                                    }
+                                    onValueChanged: backend.setBarFontSize(value)
+                                }
+
+                                Button {
+                                    text: qsTr("Reset")
+                                    flat: true
+                                    focusPolicy: Qt.NoFocus
+                                    font.pixelSize: 11
+                                    Layout.preferredWidth: 54
+                                    Layout.preferredHeight: 30
+                                    onClicked: backend.resetBarFont()
+                                }
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: qsTr("The font of the candidates shown in the bar. The widget picks it up right away.")
+                                color: theme.muted
+                                font.pixelSize: 10
+                                wrapMode: Text.Wrap
+                            }
+
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 8
@@ -799,12 +871,20 @@ ApplicationWindow {
 
                                 Text {
                                     Layout.alignment: Qt.AlignVCenter
-                                    text: "Quickshell"
+                                    text: qsTr("Quickshell")
                                     color: theme.muted
                                     font.pixelSize: 11
                                 }
 
                                 Item { Layout.fillWidth: true }
+
+                                Rectangle {
+                                    implicitWidth: 7
+                                    implicitHeight: 7
+                                    radius: 3.5
+                                    Layout.alignment: Qt.AlignVCenter
+                                    color: backend.quickshellRunning ? theme.accent : theme.border
+                                }
 
                                 Text {
                                     Layout.alignment: Qt.AlignVCenter
