@@ -29,7 +29,9 @@ BarWidget {
   // The Rime console writes the font of this widget to a small JSON file:
   // the widget is a separate program and cannot read the console's settings.
   readonly property string settingsPath: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") || "") + "/.config") + "/omarchy-rime-go/bar.json"
-  readonly property var barSettings: ({})
+  // Non-readonly so readSettings() can replace it; reassigning a property var
+  // re-evaluates the fontFamily/fontSize bindings below.
+  property var barSettings: ({})
   readonly property string fontFamily: String(barSettings.fontFamily || "")
   readonly property int fontSize: Number(barSettings.fontSize || 0)
   readonly property string preedit: String(input.preedit || "")
@@ -40,9 +42,6 @@ BarWidget {
   readonly property bool composing: input.class === "composing"
   readonly property bool ascii: input.class === "ascii"
   readonly property bool ready: composing || ascii || input.class === "idle"
-  // When the daemon runs with --no-inline the typed code is not shown in the
-  // text field; the bar shows it here instead.
-  readonly property bool showPreedit: input.inline !== true
 
   // Candidates per page: the engine's page_size, capped by the widget
   // setting.  The candidate list from the daemon is one page already.
@@ -176,18 +175,6 @@ BarWidget {
       }
       // delta > 0 means scroll down -> back page
       onWheelMoved: delta => root.turnPage(delta > 0)
-    }
-
-    // The typed code (preedit) is shown on the bar only when the daemon
-    // renders it there instead of in the text field (--no-inline).  When the
-    // client shows it inline, repeating it on the bar would only double it.
-    Text {
-      visible: root.composing && root.showPreedit && root.preedit !== ""
-      text: root.preedit
-      color: root.mutedColor
-      font.family: root.textFontFamily
-      font.pixelSize: root.textFontSize
-      y: (button.height - height) / 2
     }
 
     Repeater {

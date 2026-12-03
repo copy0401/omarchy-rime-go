@@ -33,6 +33,11 @@
 - [x] 列上字體與字體大小設定檔（`~/.config/omarchy-rime-go/bar.json`）。
 - [x] `--no-inline` 選項：preedit 不經 Wayland 內聯顯示（省掉 input-method 往返延遲），
       改由列上小工具直接顯示組字；daemon 以 `inline:false` 通知列上。
+- [x] 列上小工具只顯示中／英狀態與候選字，不再顯示組字碼（preedit）。
+- [x] 字體設定修復：`barSettings` 原為 `readonly`，`readSettings()` 無法改寫，
+      字體 family／size 一直沒生效；改為一般 `property var` 後正常。
+- [x] `omarchy-rime-restart-xcompose`：接管後取代 `omarchy restart xcompose`
+      （該指令最後一步 start fcitx5 會因 unit 被 mask 而失敗），改為重啟 omarchy-rime。
 
 ## 目前優先處理
 
@@ -44,12 +49,13 @@
 - [ ] 每次變更後跑 `./bin/build`、`./bin/test`、`./bin/test-go`，並做一輪真實
       Wayland／X11 輸入 smoke test；測試結束關閉測試視窗。
 
-### P1：主控台 UI 重做（上一次版本已還原）
-- [ ] 上次單一 `Main.qml` 大改寫產生多個頂層物件，導致 QML 無法載入；已還原可用版本。
-- [ ] 重做時把側欄、分頁、設定列、狀態列拆成獨立 QML component，不再於根物件外宣告元件。
-- [ ] 每步先過 `scripts/check-qml.sh`，再實際啟動確認；補乾淨的淺色／深色截圖。
-- [ ] 字體設定需端到端確認：主控台修改 → `bar.json` → Quickshell 立即改變，
-      包含字體 family、size、Reset 三條路徑。
+### P1：主控台 UI（單頁精簡版）
+- [x] 主控台改為單一頁面、單行測試輸入欄位：上方方案＋中英狀態＋重新部署，
+      中段單行輸入＋候選列＋上屏輸出，底部列上字體設定；移除 4 分頁與側欄。
+- [x] QML 載入失敗根因修復：`Component { id: 大寫 }` 5 處（Qt 6 ID 不能大寫開頭）、
+      11 處 `Frame { radius: }`、badge `Rectangle { padding: }`、
+      delegate `containsMouse` 錯放，全部修正後主控台可開啟。
+- [ ] 字體設定真實桌面確認：主控台修改 → `bar.json` → Quickshell 立即改變。
 
 ### P2：發佈品質
 - [ ] 統一版本號（`PKGBUILD`、主控台關於資訊、README）並更新套件版本。

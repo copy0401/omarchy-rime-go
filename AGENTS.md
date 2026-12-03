@@ -40,8 +40,9 @@
   - `--page next|back` 翻候選頁並結束（列上滾輪換頁使用；沒有組字時是 no-op）
   - `--wayland` / `--x11` 啟用或停用個別後端
   - `--foreground` 前景執行（預設為守護程式模式）
-  - `--no-inline` 不把組字（preedit）內聯顯示在聚焦客戶端，改由列上小工具顯示；
-    跳過 Wayland input-method 的 preedit 往返延遲。上屏文字仍以 `CommitText` 送出。
+  - `--no-inline` 不把組字（preedit）內聯顯示在聚焦客戶端，省掉 Wayland input-method 的
+    preedit 往返延遲。列上小工具只顯示中／英狀態與候選字，不顯示組字碼。上屏文字仍以
+    `CommitText` 送出。
 - 診斷：`OMARCHY_RIME_DEBUG=1` 會印出按鍵、組字與 XIM 訊息
 
 ## 架構總覽
@@ -173,5 +174,7 @@ omarchy-rime-go/
       （沒有組字時 `--page` 是 no-op）
 - [x] fcitx5 搶走席位或守護程式停止時小工具隱藏（`class: "error"`），恢復後重現
 - [x] `takeover.sh` mask fcitx5 後，fcitx5 不再每兩秒重啟搶席位
-- [x] `--no-inline` 關閉內聯後，preedit 不再送給客戶端，改由列上小工具顯示
+- [x] `--no-inline` 關閉內聯後，preedit 不再送給客戶端；列上小工具只顯示中／英狀態與候選字
+- [x] `omarchy-rime-restart-xcompose` 取代接管後的 `omarchy restart xcompose`
+      （後者最後一步 start fcitx5 會因 unit 被 mask 而失敗）
 - [ ] 登出／重新登入後確認 X11 環境變數與列上狀態（environment.d 只對新 session 生效）
