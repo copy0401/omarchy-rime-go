@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/omarchy/omarchy-rime-go/internal/backend"
+	"github.com/omarchy/omarchy-rime-go/internal/configsync"
 	"github.com/omarchy/omarchy-rime-go/internal/control"
 	"github.com/omarchy/omarchy-rime-go/internal/fcitx"
 	"github.com/omarchy/omarchy-rime-go/internal/lock"
@@ -31,6 +32,7 @@ func main() {
 	var (
 		showVersion   = flag.Bool("version", false, "Show version and exit")
 		redeployOnly  = flag.Bool("redeploy", false, "Ask the running daemon to redeploy and exit")
+		redeployFrom  = flag.String("from", "", "Directory whose configuration the daemon adopts before redeploying (with --redeploy)")
 		sharedDir     = flag.String("shared-dir", "/usr/share/rime-data", "Rime shared data directory")
 		userDir       = flag.String("user-dir", "", "Rime user data directory (default: ~/.local/share/omarchy-rime/rime)")
 		statePath     = flag.String("state-path", quickshell.DefaultPath(), "Quickshell state file path")
@@ -72,7 +74,7 @@ func main() {
 	if *redeployOnly {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		if err := control.Redeploy(ctx); err != nil {
+		if err := control.Redeploy(ctx, *redeployFrom); err != nil {
 			log.Fatalf("Redeploy failed: %v", err)
 		}
 		return
@@ -198,9 +200,22 @@ func main() {
 	}
 
 	// Let the console tell this daemon to redeploy after its own deployment,
-	// so a schema it added or removed reaches the running input method.
-	controlService := control.NewService(func() error {
+	// so a schema it added or removed reaches the running input method.  The
+	// console and the daemon keep separate user directories (two librime
+	// processes cannot share a userdb), so the console's directory is the
+	// configuration source: its files are synced over before the deployment.
+	controlService := control.NewService(func(from string) error {
 		log.Printf("Redeploy requested by the console")
+		if from != "" {
+			copied, err := configsync.Sync(from, *userDir)
+			if err != nil {
+				log.Printf("Warning: Redeploy failed to sync the configuration: %v", err)
+				return err
+			}
+			if copied > 0 {
+				log.Printf("Adopted %d configuration file(s) from %s", copied, from)
+			}
+		}
 		if err := engine.Reload(); err != nil {
 			log.Printf("Warning: Redeploy failed: %v", err)
 			return err

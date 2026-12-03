@@ -34,22 +34,23 @@ var ErrNameTaken = errors.New("the omarchy-rime D-Bus name is already taken")
 
 // Service implements org.omarchy.Rime.
 type Service struct {
-	redeploy func() error
+	redeploy func(from string) error
 }
 
 // NewService creates the control object.  redeploy is called on the D-Bus
 // dispatch goroutine, so it should be safe to call while input is being
-// processed.
-func NewService(redeploy func() error) *Service {
+// processed.  from is the directory whose configuration the daemon should
+// adopt before it deploys ("" keeps the daemon directory as it is).
+func NewService(redeploy func(from string) error) *Service {
 	return &Service{redeploy: redeploy}
 }
 
 // Redeploy runs the deployment again and reports whether it succeeded.
-func (s *Service) Redeploy() (bool, *dbus.Error) {
+func (s *Service) Redeploy(from string) (bool, *dbus.Error) {
 	if s.redeploy == nil {
 		return false, dbus.MakeFailedError(errors.New("redeploy is not configured"))
 	}
-	if err := s.redeploy(); err != nil {
+	if err := s.redeploy(from); err != nil {
 		return false, dbus.MakeFailedError(err)
 	}
 	return true, nil
@@ -89,8 +90,9 @@ func (s *Service) Serve(ctx context.Context, busName string) error {
 	return nil
 }
 
-// Redeploy asks the running daemon to redeploy its Rime data.
-func Redeploy(ctx context.Context) error {
+// Redeploy asks the running daemon to redeploy its Rime data, adopting the
+// configuration of from when that is not empty.
+func Redeploy(ctx context.Context, from string) error {
 	conn, err := dbus.SessionBus()
 	if err != nil {
 		return fmt.Errorf("connect to the session bus: %w", err)
@@ -98,7 +100,7 @@ func Redeploy(ctx context.Context) error {
 	defer conn.Close()
 
 	call := conn.Object(BusName, dbus.ObjectPath(ObjectPath)).
-		CallWithContext(ctx, Interface+".Redeploy", 0)
+		CallWithContext(ctx, Interface+".Redeploy", 0, from)
 	if call.Err != nil {
 		return fmt.Errorf("call Redeploy: %w", call.Err)
 	}

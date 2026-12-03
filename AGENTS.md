@@ -33,6 +33,8 @@
     `--waybar-path` 仍可接受但已棄用
   - `--dbus` / `--dbus-name` 是否發布 fcitx D-Bus controller（預設開，名稱 `org.fcitx.Fcitx5`）
   - `--redeploy` 要求執行中的守護程式重新部署並結束（主控台「重新部署」按鈕使用）
+  - `--from <dir>` 與 `--redeploy` 併用：先把 `<dir>` 的設定檔同步進守護程式的
+    使用者目錄（`internal/configsync`，較新者勝、不刪檔），再重新部署
   - `--wayland` / `--x11` 啟用或停用個別後端
   - `--foreground` 前景執行（預設為守護程式模式）
 - 診斷：`OMARCHY_RIME_DEBUG=1` 會印出按鍵、組字與 XIM 訊息
@@ -101,10 +103,13 @@ omarchy-rime-go/
     fcitx5 仍在執行時 `RequestName` 會失敗（`ErrNameTaken`），守護程式只記錄警告，
     不影響輸入；接管腳本會先停掉 fcitx5。
 11. **重新部署要跨行程**：主控台內嵌自己的 librime，「重新部署」只會更新主控台行程的組態。
-   完成後主控台會執行 `omarchy-rime --redeploy`，透過 `internal/control`
-   （`org.omarchy.Rime` / `/org/omarchy/Rime`）請守護程式呼叫 `Engine.Reload()`：
+   完成後主控台會執行 `omarchy-rime --redeploy --from <主控台使用者目錄>`，透過 `internal/control`
+   （`org.omarchy.Rime` / `/org/omarchy/Rime`）請守護程式：先用 `internal/configsync`
+   把主控台目錄的設定檔同步到守護程式目錄（較新者勝、不刪檔），再呼叫 `Engine.Reload()`：
    重新執行 maintenance、丟棄已被移除的方案、重建 session，並清掉 fcitx 的方案快取。
-   只改守護程式的部署而不通知主控台（或反之）會讓兩邊顯示不同狀態。
+   兩個目錄不能合併——兩個 librime 行程不能共用 userdb——所以「設定檔同步」是唯一
+   讓兩邊一致的方式；`*.userdb/`、`user.yaml`、`installation.yaml`、`sync/`、`build/`
+   是各目錄自己的狀態，同步時必須略過。
 12. **fcitx5 的 unit 是 `Restart=always`**：只 `disable` 不夠，它每兩秒重啟一次，
    會在守護程式重啟的空檔把 Wayland 席位搶走（實測發生過）。`takeover.sh` 必須
    `mask` 該 unit 並把 `~/.config/autostart/org.fcitx.Fcitx5.desktop` 覆寫成
@@ -147,6 +152,8 @@ omarchy-rime-go/
 - [x] `org.fcitx.Fcitx5` D-Bus controller 可被 `indicator.py` 讀取（methods / current / label）
 - [x] `omarchy-input-method cycle`（Super + I）可切換 Rime 方案，狀態檔同步更新
 - [x] Quickshell bar widget 在組字時顯示「中 ni hao  你好」與候選字提示
+- [x] `omarchy-rime --redeploy --from <主控台目錄>` 會同步設定檔並重新部署；
+      改主控台的 `default.yaml` 後列上方案清單立即改變
 - [x] `omarchy-rime --redeploy` 會讓守護程式重新部署；移除方案後列上清單與 session 立即更新
 - [x] 候選字固定顯示在列上小工具（「中 ni hao │ 1 你好  2 妳好…」），即時鍵入即時更新
 - [x] fcitx5 搶走席位或守護程式停止時小工具隱藏（`class: "error"`），恢復後重現

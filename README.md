@@ -45,8 +45,9 @@
   若 `fcitx5` 還在執行，守護程式會等待 Wayland 席位，直到對方離開才自動接管。
 - 實作 fcitx 的 `org.fcitx.Fcitx.Controller1` D-Bus 介面，因此 Omarchy Quickshell
   內建的鍵盤配置小工具會顯示目前方案，`Super + I` / `Super + Shift + I` 可直接切換方案。
-- 主控台的「重新部署」會先在自己的引擎部署，再以 `omarchy-rime --redeploy` 通知執行中的
-  守護程式重新部署；新增或移除的方案、詞典與設定因此會立即反映到全域輸入法與列上指示器。
+- 主控台的「重新部署」會先在自己的引擎部署，再以 `omarchy-rime --redeploy --from <主控台目錄>`
+  通知執行中的守護程式：守護程式先把主控台目錄的設定檔同步過來，再重新部署，
+  新增或移除的方案、詞典與設定因此會立即反映到全域輸入法與列上指示器。
   守護程式完成後會丟棄已移除的方案並重建 session。
 - 若 Wayland 席位被其他輸入法搶走（例如 fcitx5 `--replace`），守護程式會退避重試；
   期間狀態檔寫成 `class: "error"`，列上小工具隨之隱藏，搶回席位後自動恢復。
@@ -163,9 +164,17 @@ omarchy-rime-quickshell     # 使用者安裝後的指令
 ## Rime 資料
 
 - 共用資料：`/usr/share/rime-data`（由 `librime-data` 套件提供）
-- 主控台使用者資料：`~/.local/share/omarchy-rime-go/rime`
+- 主控台使用者資料：`~/.local/share/omarchy-rime-go/rime`（**設定的來源**）
 - 守護程式使用者資料：`~/.local/share/omarchy-rime/rime`
-- 兩者與 `fcitx5` 的 `~/.local/share/fcitx5/rime` 互不影響，可安全並存。
+- 兩個目錄分開是必要的：兩個 `librime` 行程不能共用同一份 Rime userdb
+  （學習詞典有檔案鎖）。分工如下：
+  - **設定檔**（`default.yaml`、`*.custom.yaml`、詞典、lua 等）以主控台目錄為來源。
+    按下「重新部署」時，守護程式先把主控台目錄的設定檔同步到自己的目錄
+    （`--from`），再重新部署。同步採「較新者勝」：直接改守護程式目錄也可以，
+    較新的檔案不會被主控台的舊檔覆蓋；同步不會刪除任何檔案。
+  - **狀態**（`*.userdb/` 學習詞典、`user.yaml`、`installation.yaml`、`sync/`、
+    `build/`）屬於各自的目錄，永遠不同步。
+- 守護程式目錄與 `fcitx5` 的 `~/.local/share/fcitx5/rime` 互不影響，可安全並存。
   守護程式同一時間只允許一個實例，避免 `librime` 爭用使用者詞典的鎖。
 
 ## 專案結構
@@ -179,6 +188,7 @@ omarchy-rime-go/
 │   ├── lock/                  # 單一實例鎖（flock）
 │   ├── fcitx/                 # fcitx D-Bus controller（Quickshell 方案指示器）
 │   ├── control/               # 主控台 → 守護程式的重新部署 D-Bus 介面
+│   ├── configsync/            # 主控台 → 守護程式的設定檔同步
 │   └── quickshell/            # Quickshell JSON 狀態
 ├── src/
 │   ├── backend.{h,cpp}       # 狀態、按鍵流程、設定、Quickshell、部署

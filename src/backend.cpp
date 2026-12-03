@@ -256,10 +256,12 @@ void Backend::redeploy() {
 
 // notifyDaemon asks the running omarchy-rime daemon to redeploy as well.
 //
-// "omarchy-rime --redeploy" calls the daemon's private D-Bus interface; the
-// daemon then runs the deployment in its own librime and recreates its
-// session.  A missing daemon or an older build only means the request is
-// ignored, the console still works on its own.
+// The console and the daemon keep separate librime user directories (two
+// processes cannot share a Rime userdb), so the console's directory is the
+// configuration source: --from hands it to the daemon, which copies the
+// configuration over before it runs the deployment in its own librime and
+// recreates its session.  A missing daemon or an older build only means the
+// request is ignored, the console still works on its own.
 void Backend::notifyDaemon() {
     QString program = QStandardPaths::findExecutable(QStringLiteral("omarchy-rime"));
     if (program.isEmpty()) {
@@ -272,7 +274,12 @@ void Backend::notifyDaemon() {
     if (program.isEmpty())
         return;
 
-    QProcess::startDetached(program, {QStringLiteral("--redeploy")});
+    QStringList arguments{QStringLiteral("--redeploy")};
+    const QString userDir = m_engine.userDataDir();
+    if (!userDir.isEmpty())
+        arguments << QStringLiteral("--from") << userDir;
+
+    QProcess::startDetached(program, arguments);
 }
 
 void Backend::refreshSession() {

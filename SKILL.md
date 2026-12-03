@@ -22,7 +22,9 @@ description: 協助開發、除錯與維護以 Go + librime 實作、支援 Wayl
    - `internal/quickshell` 負責將組字區與候選字格式化為 JSON，供 Quickshell bar widget 以 `FileView` 監看。
    - `internal/fcitx` 提供 `org.fcitx.Fcitx.Controller1` D-Bus 介面，讓 Quickshell 內建的鍵盤配置小工具顯示目前 Rime 方案。
    - `internal/control` 提供 `org.omarchy.Rime` D-Bus 介面：主控台「重新部署」後以
-     `omarchy-rime --redeploy` 通知守護程式呼叫 `Engine.Reload()`，兩邊狀態才會一致。
+     `omarchy-rime --redeploy --from <主控台目錄>` 通知守護程式，守護程式先用
+     `internal/configsync` 同步設定檔（較新者勝、不刪檔）再 `Engine.Reload()`。
+     兩個目錄不能共用（userdb 有檔案鎖），同步是兩邊一致的唯一手段。
 2. **cgo 生命週期與記憶體安全**：
    - 凡透過 `C.CString` 配置的字串，使用完畢後必須 `defer C.free(unsafe.Pointer(...))`。
    - 呼叫 `RimeGetCommit` 或 `RimeGetContext` 後，必須確保呼叫 `RimeFreeCommit` 或 `RimeFreeContext`。
