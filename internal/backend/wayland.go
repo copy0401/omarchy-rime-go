@@ -357,6 +357,12 @@ func (b *WaylandBackend) toggleASCII() {
 
 	if ascii {
 		log.Println("Wayland: ASCII mode")
+		// Clear the composition when entering ASCII mode.
+		ctx, err := b.engine.ClearComposition()
+		if err != nil {
+			log.Printf("Wayland: clearing composition failed: %v", err)
+		}
+		b.applyContext(ctx)
 	} else {
 		log.Println("Wayland: Chinese mode")
 	}

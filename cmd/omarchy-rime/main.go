@@ -336,6 +336,7 @@ func main() {
 					menu.PageSize = ctx.Menu.PageSize
 					menu.PageNo = ctx.Menu.PageNo
 					menu.IsLastPage = ctx.Menu.IsLastPage
+					menu.TotalCandidates = ctx.Menu.TotalCandidates
 				}
 				// The labels come from the schema configuration
 				// (menu/alternative_select_labels, then the characters of

@@ -32,24 +32,26 @@ type State struct {
 	Highlight int `json:"highlight,omitempty"`
 	// SelectLabels are the per-candidate selection labels from the engine
 	// (digits, or the schema's alternative select keys), PageSize is the
-	// configured candidates per page, and Page/LastPage describe the
+	// configured candidates per page, and Page/LastPage/TotalPages describe the
 	// position in the candidate list for the paging indicator.
 	SelectLabels []string `json:"selectLabels,omitempty"`
 	PageSize     int      `json:"pageSize,omitempty"`
 	Page         int      `json:"page,omitempty"`
 	LastPage     bool     `json:"lastPage,omitempty"`
+	TotalPages   int      `json:"totalPages,omitempty"`
 	Schema       string   `json:"schema,omitempty"`
 	ASCII        bool     `json:"ascii,omitempty"`
 }
 
 // Menu carries the candidate page the widget renders.
 type Menu struct {
-	Candidates   []string
-	Highlight    int
-	SelectLabels []string
-	PageSize     int
-	PageNo       int
-	IsLastPage   bool
+	Candidates      []string
+	Highlight       int
+	SelectLabels    []string
+	PageSize        int
+	PageNo          int
+	IsLastPage      bool
+	TotalCandidates int
 }
 
 // Writer manages the state file.
@@ -129,6 +131,10 @@ func BuildState(ready bool, asciiMode bool, preedit string, menu Menu, schemaNam
 	if len(menu.Candidates) > 0 && state.PageSize > 0 {
 		state.Page = menu.PageNo + 1
 		state.LastPage = menu.IsLastPage
+		// Total pages from total candidates and page size.
+		if menu.TotalCandidates > 0 && menu.PageSize > 0 {
+			state.TotalPages = (menu.TotalCandidates + menu.PageSize - 1) / menu.PageSize
+		}
 	}
 
 	switch {

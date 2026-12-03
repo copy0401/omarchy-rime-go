@@ -328,6 +328,12 @@ func (b *X11Backend) toggleASCII() {
 
 	if ascii {
 		log.Println("X11: ASCII mode")
+		// Clear the composition when entering ASCII mode.
+		ctx, err := b.engine.ClearComposition()
+		if err != nil {
+			log.Printf("X11: clearing composition failed: %v", err)
+		}
+		b.applyContext(ctx)
 	} else {
 		log.Println("X11: Chinese mode")
 	}

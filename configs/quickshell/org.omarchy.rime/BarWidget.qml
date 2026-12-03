@@ -40,6 +40,7 @@ BarWidget {
   readonly property int pageSize: Math.max(1, Math.min(10, Number(setting("maxCandidates", 0)) || Number(input.pageSize || 9)))
   readonly property int shownCount: Math.min(candidates.length, pageSize)
   readonly property int page: Math.max(1, Number(input.page || 1))
+  readonly property int totalPages: Math.max(1, Number(input.totalPages || 1))
   readonly property bool lastPage: input.lastPage === true
   // Paging is only worth a marker when there is somewhere to go.
   readonly property bool paging: composing && shownCount > 0 && !(page === 1 && lastPage)
@@ -193,8 +194,8 @@ BarWidget {
 
     Text {
       visible: root.paging
-      // Where you are in the candidate list: ‹2› with more pages behind it.
-      text: "‹" + root.page + "›"
+      // Where you are in the candidate list: ‹1/2› with current and total pages.
+      text: "‹" + root.page + "/" + root.totalPages + "›"
       color: root.mutedColor
       font.family: button.fontFamily
       font.pixelSize: Style.font.caption

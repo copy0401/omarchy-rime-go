@@ -252,12 +252,13 @@ type Composition struct {
 
 // Menu holds the candidate list.
 type Menu struct {
-	Candidates   []Candidate
-	Highlighted  int
-	PageSize     int
-	PageNo       int
-	IsLastPage   bool
-	SelectLabels []string
+	Candidates      []Candidate
+	Highlighted     int
+	PageSize        int
+	PageNo          int
+	IsLastPage      bool
+	SelectLabels    []string
+	TotalCandidates int // total candidates across all pages
 }
 
 // Candidate represents a single candidate entry.
@@ -915,7 +916,13 @@ func (e *Engine) convertContext(cctx *C.RimeContext) *Context {
 
 	// Menu / Candidates
 	if cctx.menu.num_candidates > 0 {
-		n := int(cctx.menu.num_candidates)
+		totalCands := int(cctx.menu.num_candidates)
+		ctx.Menu.TotalCandidates = totalCands
+		// The context's candidates array only contains the current page.
+		n := int(cctx.menu.page_size)
+		if n > totalCands {
+			n = totalCands
+		}
 		ctx.Menu.Candidates = make([]Candidate, n)
 		ctx.Menu.Highlighted = int(cctx.menu.highlighted_candidate_index)
 		ctx.Menu.PageSize = int(cctx.menu.page_size)
