@@ -2,14 +2,15 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import Qt.labs.platform
 
 ApplicationWindow {
     id: win
 
-    width: 1120
-    height: 820
-    minimumWidth: 880
-    minimumHeight: 500
+    width: 1080
+    height: 760
+    minimumWidth: 800
+    minimumHeight: 540
     visible: true
     title: qsTr("Rime Input Console")
     color: theme.background
@@ -20,1034 +21,1576 @@ ApplicationWindow {
 
     property bool helpVisible: false
 
+    // Shortcuts
     Shortcut { sequence: "Ctrl+Q"; context: Qt.ApplicationShortcut; onActivated: Qt.quit() }
     Shortcut { sequence: "F1"; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = !win.helpVisible }
     Shortcut { sequence: "Escape"; enabled: win.helpVisible; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = false }
     Shortcut { sequences: [StandardKey.Undo]; context: Qt.ApplicationShortcut; onActivated: backend.undo() }
     Shortcut { sequences: [StandardKey.Redo]; context: Qt.ApplicationShortcut; onActivated: backend.redo() }
+    Shortcut { sequence: "Ctrl+1"; context: Qt.ApplicationShortcut; onActivated: tabs.currentIndex = 0 }
+    Shortcut { sequence: "Ctrl+2"; context: Qt.ApplicationShortcut; onActivated: tabs.currentIndex = 1 }
+    Shortcut { sequence: "Ctrl+3"; context: Qt.ApplicationShortcut; onActivated: tabs.currentIndex = 2 }
+    Shortcut { sequence: "Ctrl+4"; context: Qt.ApplicationShortcut; onActivated: tabs.currentIndex = 3 }
 
-    onActiveChanged: if (active) pad.forceActiveFocus()
+    onActiveChanged: if (active) compositionPad.forceActiveFocus()
 
-    Item {
+    // ============================================================
+    // MAIN LAYOUT: Sidebar + Content
+    // ============================================================
+    RowLayout {
         anchors.fill: parent
-        LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
-        LayoutMirroring.childrenInherit: true
+        spacing: 0
 
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: 20
-            spacing: 14
+        // ---------- SIDEBAR ----------
+        Rectangle {
+            id: sidebar
+            Layout.preferredWidth: 200
+            Layout.minimumWidth: 180
+            Layout.maximumWidth: 220
+            Layout.fillHeight: true
+            color: theme.card
+            border.width: 1
+            border.color: theme.border
 
-            // Header -------------------------------------------------------
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 8
+                spacing: 4
 
-                Rectangle {
-                    implicitWidth: 46
-                    implicitHeight: 46
-                    radius: Math.min(12, Math.max(0, theme.radius))
-                    color: theme.accent
+                // App branding
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
 
-                    Text {
-                        anchors.centerIn: parent
-                        text: "中"
-                        color: theme.accentForeground
-                        font.pixelSize: 24
-                        font.weight: Font.Bold
+                    Rectangle {
+                        implicitWidth: 40
+                        implicitHeight: 40
+                        radius: 10
+                        color: theme.accent
+                        Text {
+                            anchors.centerIn: parent
+                            text: "中"
+                            color: theme.accentForeground
+                            font.pixelSize: 20
+                            font.weight: Font.Bold
+                        }
+                    }
+
+                    ColumnLayout {
+                        spacing: 1
+                        Text {
+                            text: qsTr("Rime Console")
+                            color: theme.foreground
+                            font.pixelSize: 15
+                            font.weight: Font.DemiBold
+                        }
+                        Text {
+                            visible: win.width >= 900
+                            text: qsTr("Wayland + X11")
+                            color: theme.muted
+                            font.pixelSize: 10
+                        }
                     }
                 }
 
+                Item { Layout.fillWidth: true; implicitHeight: 8 }
+
+                // Tab buttons
                 ColumnLayout {
-                    spacing: 1
+                    id: tabButtons
+                    Layout.fillWidth: true
+                    spacing: 2
 
-                    Text {
-                        text: qsTr("Rime Input Console")
-                        color: theme.foreground
-                        font.pixelSize: 21
-                        font.weight: Font.DemiBold
+                    // Compose tab
+                    TabButton {
+                        id: tabCompose
+                        text: qsTr("Compose")
+                        icon: "\uE145" // pencil
+                        checked: tabs.currentIndex === 0
+                        onClicked: tabs.currentIndex = 0
                     }
 
-                    Text {
-                        visible: win.width >= 1000
-                        text: qsTr("Omarchy · Rime engine console for Wayland and X11")
-                        color: theme.muted
-                        font.pixelSize: 12
+                    // Schemas tab
+                    TabButton {
+                        id: tabSchemas
+                        text: qsTr("Schemas")
+                        icon: "\uE8F5" // list
+                        checked: tabs.currentIndex === 1
+                        onClicked: tabs.currentIndex = 1
+                    }
+
+                    // Bar Widget tab
+                    TabButton {
+                        id: tabBarWidget
+                        text: qsTr("Bar Widget")
+                        icon: "\uE8E8" // widgets
+                        checked: tabs.currentIndex === 2
+                        onClicked: tabs.currentIndex = 2
+                    }
+
+                    // Session tab
+                    TabButton {
+                        id: tabSession
+                        text: qsTr("Session")
+                        icon: "\uE875" // info
+                        checked: tabs.currentIndex === 3
+                        onClicked: tabs.currentIndex = 3
                     }
                 }
 
-                Item { Layout.fillWidth: true }
+                Item { Layout.fillHeight: true }
 
-                Pill {
-                    label: backend.ready ? "librime " + backend.engineVersion : qsTr("Not ready")
-                    dotColor: backend.ready ? theme.accent : theme.muted
-                }
-
-                Pill {
-                    label: backend.sessionLabel
-                    dotColor: theme.muted
-                }
-
-                Button {
-                    text: "?"
-                    flat: true
-                    focusPolicy: Qt.NoFocus
-                    implicitWidth: 36
-                    implicitHeight: 32
-                    font.pixelSize: 15
-                    onClicked: win.helpVisible = true
-                }
-            }
-
-            // Body ---------------------------------------------------------
-            ScrollView {
-                id: bodyScroll
-
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                clip: true
-                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                ScrollBar.vertical.policy: ScrollBar.AsNeeded
-
+                // Status pills at bottom
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 14
+                    spacing: 6
 
-                    // ===== Composition =====
-                    Panel {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 300
-                        heading: qsTr("Composition")
-                        note: backend.schemaName
+                    StatusPill {
+                        label: backend.ready ? "librime " + backend.engineVersion : qsTr("Not ready")
+                        dotColor: backend.ready ? theme.accent : theme.muted
+                    }
 
-                        Item {
-                            id: pad
+                    StatusPill {
+                        label: backend.sessionLabel
+                        dotColor: theme.muted
+                    }
+
+                    StatusPill {
+                        label: backend.sessionBackend
+                        dotColor: theme.muted
+                    }
+                }
+            }
+        }
+
+        // ---------- CONTENT AREA ----------
+        Rectangle {
+            id: contentArea
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            color: theme.background
+
+            SwipeView {
+                id: tabs
+                anchors.fill: parent
+                interactive: false
+                currentIndex: 0
+
+                // ====================================================
+                // PAGE 1: COMPOSE
+                // ====================================================
+                Page {
+                    id: pageCompose
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 20
+                        spacing: 16
+
+                        // --- Composition Pad ---
+                        Frame {
+                            id: composeFrame
                             Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            Layout.minimumHeight: 130
-
-                            focus: true
-                            activeFocusOnTab: false
-
-                            Keys.onPressed: (event) => {
-                                if (win.helpVisible) {
-                                    event.accepted = false
-                                    return
-                                }
-                                if (!event.isAutoRepeat)
-                                    backend.pressKey(event.key, event.text, event.modifiers)
-                                event.accepted = true
-                            }
-
-                            Rectangle {
-                                anchors.fill: parent
+                            Layout.preferredHeight: 280
+                            Layout.minimumHeight: 220
+                            radius: 12
+                            background: Rectangle {
                                 color: theme.input
-                                radius: Math.min(8, Math.max(0, theme.radius))
+                                radius: 12
                                 border.width: 1
-                                border.color: pad.activeFocus ? theme.accent : theme.border
+                                border.color: compositionPad.activeFocus ? theme.accent : theme.border
                             }
 
                             ColumnLayout {
                                 anchors.fill: parent
-                                anchors.margins: 18
-                                spacing: 10
+                                anchors.margins: 20
+                                spacing: 14
 
+                                // Preedit line
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    spacing: 2
+                                    spacing: 8
 
                                     Text {
-                                        visible: backend.preedit !== ""
+                                        id: preeditText
+                                        Layout.fillWidth: true
+                                        Layout.minimumHeight: 48
+                                        Layout.alignment: Qt.AlignVCenter
                                         text: backend.preedit
-                                        color: theme.foreground
-                                        font.pixelSize: 34
+                                        color: backend.composing ? theme.foreground : theme.muted
+                                        font.pixelSize: 36
                                         font.weight: Font.Medium
+                                        wrapMode: Text.Wrap
                                     }
 
+                                    // Blinking cursor when composing
                                     Rectangle {
                                         visible: backend.composing
                                         Layout.preferredWidth: 2
-                                        Layout.preferredHeight: 34
+                                        Layout.preferredHeight: 36
                                         color: theme.accent
                                         Layout.alignment: Qt.AlignVCenter
 
                                         SequentialAnimation on opacity {
                                             running: backend.composing
                                             loops: Animation.Infinite
-                                            NumberAnimation { to: 0; duration: 480; easing.type: Easing.InOutQuad }
-                                            NumberAnimation { to: 1; duration: 480; easing.type: Easing.InOutQuad }
+                                            NumberAnimation { to: 0; duration: 530; easing.type: Easing.InOutQuad }
+                                            NumberAnimation { to: 1; duration: 530; easing.type: Easing.InOutQuad }
                                         }
+                                    }
+
+                                    // ASCII indicator
+                                    Text {
+                                        visible: backend.asciiMode && !backend.composing
+                                        Layout.alignment: Qt.AlignVCenter
+                                        text: qsTr("ASCII")
+                                        color: theme.muted
+                                        font.pixelSize: 12
+                                        font.weight: Font.Medium
+                                    }
+                                }
+
+                                // Placeholder when empty
+                                Text {
+                                    visible: !backend.composing && !backend.asciiMode
+                                    Layout.fillWidth: true
+                                    Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
+                                    text: qsTr("Type pinyin, bopomofo, cangjie, or your schema's input here")
+                                    color: theme.muted
+                                    font.pixelSize: 18
+                                    wrapMode: Text.Wrap
+                                }
+
+                                // Help line
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.alignment: Qt.AlignHCenter
+                                    text: backend.ready
+                                          ? qsTr("Space: commit  •  1–9: select  •  ← →: pages  •  Esc: clear")
+                                          : backend.engineError
+                                    color: theme.muted
+                                    font.pixelSize: 11
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+
+                            // Focus handling
+                            Item {
+                                id: compositionPad
+                                anchors.fill: parent
+                                focus: true
+                                activeFocusOnTab: false
+
+                                Keys.onPressed: (event) => {
+                                    if (win.helpVisible) {
+                                        event.accepted = false
+                                        return
+                                    }
+                                    if (!event.isAutoRepeat)
+                                        backend.pressKey(event.key, event.text, event.modifiers)
+                                    event.accepted = true
+                                }
+
+                                TapHandler { onTapped: compositionPad.forceActiveFocus() }
+                            }
+                        }
+
+                        // --- Candidates Row ---
+                        Frame {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 72
+                            Layout.minimumHeight: 68
+                            radius: 10
+                            background: Rectangle {
+                                color: theme.card
+                                radius: 10
+                                border.width: 1
+                                border.color: theme.border
+                            }
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.margins: 10
+                                spacing: 8
+
+                                // Previous page
+                                ToolButton {
+                                    id: btnPrevPage
+                                    text: "‹"
+                                    font.pixelSize: 18
+                                    enabled: backend.candidates.length > 0
+                                    onClicked: {
+                                        backend.previousPage()
+                                        compositionPad.forceActiveFocus()
+                                    }
+                                    ToolTip.text: qsTr("Previous page (←)")
+                                }
+
+                                // Candidates list
+                                ListView {
+                                    id: candidateList
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    orientation: ListView.Horizontal
+                                    spacing: 6
+                                    clip: true
+                                    interactive: false
+                                    model: backend.candidates
+
+                                    delegate: Item {
+                                        required property int index
+                                        required property var modelData
+
+                                        width: Math.max(96, tileRow.implicitWidth + 36)
+                                        height: candidateList.height
+
+                                        Rectangle {
+                                            id: tile
+                                            anchors.centerIn: parent
+                                            width: parent.width - 2
+                                            height: 52
+                                            radius: 8
+                                            color: index === backend.highlightedCandidate ? theme.accent : theme.input
+                                            border.width: index === backend.highlightedCandidate ? 0 : 1
+                                            border.color: theme.border
+
+                                            RowLayout {
+                                                id: tileRow
+                                                anchors.centerIn: parent
+                                                spacing: 8
+
+                                                Text {
+                                                    text: modelData.label
+                                                    color: index === backend.highlightedCandidate ? theme.accentForeground : theme.muted
+                                                    font.pixelSize: 11
+                                                    opacity: 0.85
+                                                }
+
+                                                Text {
+                                                    text: modelData.text
+                                                    color: index === backend.highlightedCandidate ? theme.accentForeground : theme.foreground
+                                                    font.pixelSize: 22
+                                                    font.weight: Font.Medium
+                                                }
+
+                                                Text {
+                                                    visible: modelData.comment !== ""
+                                                    text: modelData.comment
+                                                    color: index === backend.highlightedCandidate ? theme.accentForeground : theme.muted
+                                                    font.pixelSize: 11
+                                                    opacity: 0.7
+                                                    elide: Text.ElideRight
+                                                    Layout.maximumWidth: 100
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    backend.selectCandidate(index)
+                                                    compositionPad.forceActiveFocus()
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Next page
+                                ToolButton {
+                                    id: btnNextPage
+                                    text: "›"
+                                    font.pixelSize: 18
+                                    enabled: backend.candidates.length > 0
+                                    onClicked: {
+                                        backend.nextPage()
+                                        compositionPad.forceActiveFocus()
+                                    }
+                                    ToolTip.text: qsTr("Next page (→)")
+                                }
+
+                                // Page indicator
+                                Text {
+                                    visible: backend.candidates.length > 0 && backend.pageSize > 0 && !backend.isLastPage
+                                    Layout.alignment: Qt.AlignVCenter
+                                    Layout.leftMargin: 4
+                                    text: "‹" + backend.pageNo + "/" + backend.totalPages + "›"
+                                    color: theme.muted
+                                    font.pixelSize: 12
+                                    font.weight: Font.Medium
+                                }
+                            }
+                        }
+
+                        // --- Committed Text ---
+                        Frame {
+                            id: committedFrame
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.minimumHeight: 160
+                            radius: 10
+                            background: Rectangle {
+                                color: theme.card
+                                radius: 10
+                                border.width: 1
+                                border.color: theme.border
+                            }
+
+                            ColumnLayout {
+                                anchors.fill: parent
+                                spacing: 0
+
+                                // Header with actions
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 44
+                                    anchors.margins: { left: 14; right: 14; top: 10; bottom: 6 }
+                                    spacing: 8
+
+                                    Text {
+                                        text: qsTr("Committed text")
+                                        color: theme.foreground
+                                        font.pixelSize: 14
+                                        font.weight: Font.DemiBold
+                                    }
+
+                                    Text {
+                                        visible: backend.committedText.length > 0
+                                        text: qsTr("%n chars", "", backend.committedText.length)
+                                        color: theme.muted
+                                        font.pixelSize: 11
                                     }
 
                                     Item { Layout.fillWidth: true }
 
-                                    Text {
-                                        visible: backend.asciiMode
-                                        text: qsTr("ASCII mode")
-                                        color: theme.muted
-                                        font.pixelSize: 12
+                                    ToolButton {
+                                        text: qsTr("Undo")
+                                        enabled: backend.canUndo
+                                        onClicked: backend.undo()
+                                        ToolTip.text: qsTr("Undo (Ctrl+Z)")
+                                    }
+
+                                    ToolButton {
+                                        text: qsTr("Redo")
+                                        enabled: backend.canRedo
+                                        onClicked: backend.redo()
+                                        ToolTip.text: qsTr("Redo (Ctrl+Shift+Z)")
+                                    }
+
+                                    ToolButton {
+                                        text: qsTr("Copy")
+                                        enabled: backend.committedText.length > 0
+                                        onClicked: backend.copyText()
+                                        ToolTip.text: qsTr("Copy to clipboard")
+                                    }
+
+                                    ToolButton {
+                                        text: qsTr("Clear")
+                                        enabled: backend.committedText.length > 0
+                                        onClicked: backend.clearText()
+                                        ToolTip.text: qsTr("Clear committed text")
                                     }
                                 }
 
-                                Text {
-                                    visible: backend.preedit === ""
+                                // Text area
+                                Rectangle {
                                     Layout.fillWidth: true
-                                    text: qsTr("Type pinyin, bopomofo, cangjie, or your schema's input here")
-                                    color: theme.muted
-                                    font.pixelSize: 20
-                                    wrapMode: Text.Wrap
-                                }
+                                    Layout.fillHeight: true
+                                    anchors.margins: { left: 14; right: 14; bottom: 14 }
+                                    color: theme.input
+                                    radius: 8
+                                    border.width: 1
+                                    border.color: theme.border
 
-                                Item { Layout.fillHeight: true }
+                                    Flickable {
+                                        id: outputFlick
+                                        anchors.fill: parent
+                                        anchors.margins: 12
+                                        contentWidth: width
+                                        contentHeight: outputText.height
+                                        clip: true
 
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: backend.ready
-                                          ? qsTr("Space commits · 1–9 selects · ← → changes pages · Esc clears")
-                                          : backend.engineError
-                                    color: theme.muted
-                                    font.pixelSize: 12
-                                    wrapMode: Text.Wrap
-                                }
-                            }
-
-                            TapHandler {
-                                onTapped: pad.forceActiveFocus()
-                            }
-                        }
-
-                        // Candidates row
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 64
-                            spacing: 6
-
-                            ToolButton {
-                                text: "‹"
-                                focusPolicy: Qt.NoFocus
-                                enabled: backend.candidates.length > 0
-                                onClicked: {
-                                    backend.previousPage()
-                                    pad.forceActiveFocus()
-                                }
-                            }
-
-                            ListView {
-                                id: candidateList
-
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                orientation: ListView.Horizontal
-                                spacing: 8
-                                clip: true
-                                interactive: false
-                                model: backend.candidates
-
-                                delegate: Item {
-                                    required property int index
-                                    required property var modelData
-
-                                    width: Math.max(84, tileRow.implicitWidth + 34)
-                                    height: candidateList.height
-
-                                    Rectangle {
-                                        id: tile
-
-                                        anchors.centerIn: parent
-                                        width: parent.width - 2
-                                        height: 56
-                                        radius: Math.min(6, Math.max(0, theme.radius))
-                                        color: index === backend.highlightedCandidate ? theme.accent : theme.input
-                                        border.width: index === backend.highlightedCandidate ? 0 : 1
-                                        border.color: theme.border
-
-                                        RowLayout {
-                                            id: tileRow
-
-                                            anchors.centerIn: parent
-                                            spacing: 7
-
-                                            Text {
-                                                text: modelData.label
-                                                color: index === backend.highlightedCandidate ? theme.accentForeground : theme.muted
-                                                font.pixelSize: 11
-                                                opacity: 0.8
-                                            }
-
-                                            Text {
-                                                text: modelData.text
-                                                color: index === backend.highlightedCandidate ? theme.accentForeground : theme.foreground
-                                                font.pixelSize: 20
-                                                font.weight: Font.Medium
-                                            }
-
-                                            Text {
-                                                visible: modelData.comment !== ""
-                                                text: modelData.comment
-                                                color: index === backend.highlightedCandidate ? theme.accentForeground : theme.muted
-                                                font.pixelSize: 11
-                                                opacity: 0.75
-                                                elide: Text.ElideRight
-                                                Layout.maximumWidth: 120
-                                            }
+                                        Text {
+                                            id: outputText
+                                            width: outputFlick.width
+                                            text: backend.committedText.length > 0
+                                                  ? backend.committedText
+                                                  : qsTr("Nothing committed yet. Type above and press Space.")
+                                            color: backend.committedText.length > 0 ? theme.foreground : theme.muted
+                                            font.pixelSize: 15
+                                            lineHeight: 1.4
+                                            wrapMode: Text.WrapAnywhere
                                         }
 
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                backend.selectCandidate(index)
-                                                pad.forceActiveFocus()
-                                            }
-                                        }
+                                        ScrollBar.vertical: ScrollBar { }
                                     }
-                                }
-                            }
-
-                            ToolButton {
-                                text: "›"
-                                focusPolicy: Qt.NoFocus
-                                enabled: backend.candidates.length > 0
-                                onClicked: {
-                                    backend.nextPage()
-                                    pad.forceActiveFocus()
                                 }
                             }
                         }
                     }
+                }
 
-                    // ===== Committed text =====
-                    Panel {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 200
-                        heading: qsTr("Committed text")
-                        note: backend.committedText.length > 0
-                              ? qsTr("%n characters", "", backend.committedText.length)
-                              : ""
+                // ====================================================
+                // PAGE 2: SCHEMAS
+                // ====================================================
+                Page {
+                    id: pageSchemas
 
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            color: theme.input
-                            radius: Math.min(6, Math.max(0, theme.radius))
-                            border.width: 1
-                            border.color: theme.border
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 20
+                        spacing: 16
 
-                            Flickable {
-                                id: outputFlick
-
-                                anchors.fill: parent
-                                anchors.margins: 12
-                                contentWidth: width
-                                contentHeight: outputText.height
-                                clip: true
-
-                                Text {
-                                    id: outputText
-
-                                    width: outputFlick.width
-                                    text: backend.committedText.length > 0
-                                          ? backend.committedText
-                                          : qsTr("Nothing committed yet. Type above and press Space.")
-                                    color: backend.committedText.length > 0 ? theme.foreground : theme.muted
-                                    font.pixelSize: 15
-                                    lineHeight: 1.35
-                                    wrapMode: Text.WrapAnywhere
-                                }
-
-                                ScrollBar.vertical: ScrollBar {}
-                            }
-                        }
-
+                        // Header
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 2
+                            spacing: 12
+
+                            Text {
+                                text: qsTr("Input Schemas")
+                                color: theme.foreground
+                                font.pixelSize: 22
+                                font.weight: Font.Bold
+                            }
+
+                            Text {
+                                text: qsTr("%n available", "", backend.schemas.length)
+                                color: theme.muted
+                                font.pixelSize: 13
+                                Layout.alignment: Qt.AlignVCenter
+                            }
 
                             Item { Layout.fillWidth: true }
 
-                            Button {
-                                text: qsTr("Undo")
-                                flat: true
-                                focusPolicy: Qt.NoFocus
-                                font.pixelSize: 11
-                                Layout.minimumWidth: 54
-                                Layout.preferredWidth: 54
-                                enabled: backend.canUndo
-                                onClicked: backend.undo()
-                            }
-
-                            Button {
-                                text: qsTr("Redo")
-                                flat: true
-                                focusPolicy: Qt.NoFocus
-                                font.pixelSize: 11
-                                Layout.minimumWidth: 54
-                                Layout.preferredWidth: 54
-                                enabled: backend.canRedo
-                                onClicked: backend.redo()
-                            }
-
-                            Button {
-                                text: qsTr("Copy")
-                                flat: true
-                                focusPolicy: Qt.NoFocus
-                                font.pixelSize: 11
-                                Layout.minimumWidth: 54
-                                Layout.preferredWidth: 54
-                                enabled: backend.committedText.length > 0
-                                onClicked: backend.copyText()
-                            }
-
-                            Button {
-                                text: qsTr("Clear")
-                                flat: true
-                                focusPolicy: Qt.NoFocus
-                                font.pixelSize: 11
-                                Layout.minimumWidth: 54
-                                Layout.preferredWidth: 54
-                                enabled: backend.committedText.length > 0
-                                onClicked: backend.clearText()
+                            // Current schema badge
+                            Rectangle {
+                                Layout.preferredHeight: 36
+                                radius: 18
+                                padding: { left: 14; right: 14 }
+                                color: theme.accent
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: backend.currentSchemaName || qsTr("None")
+                                    color: theme.accentForeground
+                                    font.pixelSize: 13
+                                    font.weight: Font.Medium
+                                }
                             }
                         }
-                    }
 
-                    // ===== Schemas + Options (side by side) =====
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 240
-                        spacing: 14
-
-                        Panel {
+                        // Schema list
+                        Frame {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            Layout.preferredWidth: 340
-                            heading: qsTr("Schemas")
-                            note: backend.schemas.length > 0
-                                  ? qsTr("%n available", "", backend.schemas.length)
-                                  : ""
+                            radius: 10
+                            background: Rectangle {
+                                color: theme.card
+                                radius: 10
+                                border.width: 1
+                                border.color: theme.border
+                            }
 
                             ListView {
                                 id: schemaList
-
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                Layout.minimumHeight: 120
+                                anchors.fill: parent
+                                anchors.margins: 4
                                 clip: true
-                                spacing: 4
+                                spacing: 2
                                 model: backend.schemas
                                 focusPolicy: Qt.NoFocus
 
-                                ScrollBar.vertical: ScrollBar {}
+                                ScrollBar.vertical: ScrollBar { }
 
                                 delegate: Rectangle {
                                     required property int index
                                     required property var modelData
 
                                     width: schemaList.width
-                                    height: 38
-                                    radius: Math.min(5, Math.max(0, theme.radius))
-                                    color: modelData.id === backend.currentSchemaId ? theme.input : "transparent"
+                                    height: 56
+                                    radius: 8
+                                    color: modelData.id === backend.currentSchemaId ? theme.accent : "transparent"
                                     border.width: modelData.id === backend.currentSchemaId ? 1 : 0
                                     border.color: theme.accent
 
                                     RowLayout {
                                         anchors.fill: parent
-                                        anchors.leftMargin: 10
-                                        anchors.rightMargin: 10
-                                        spacing: 8
+                                        anchors.margins: { left: 16; right: 16 }
+                                        spacing: 14
 
+                                        // Active indicator
                                         Rectangle {
-                                            implicitWidth: 7
-                                            implicitHeight: 7
-                                            radius: 3.5
+                                            implicitWidth: 10
+                                            implicitHeight: 10
+                                            radius: 5
                                             Layout.alignment: Qt.AlignVCenter
-                                            color: modelData.id === backend.currentSchemaId ? theme.accent : theme.border
+                                            color: modelData.id === backend.currentSchemaId ? theme.accentForeground : theme.border
+                                            visible: true
                                         }
 
+                                        // Schema name
                                         Text {
                                             Layout.fillWidth: true
                                             text: modelData.name
-                                            color: theme.foreground
-                                            font.pixelSize: 14
+                                            color: modelData.id === backend.currentSchemaId ? theme.accentForeground : theme.foreground
+                                            font.pixelSize: 15
                                             font.weight: modelData.id === backend.currentSchemaId ? Font.DemiBold : Font.Normal
                                             elide: Text.ElideRight
                                         }
 
+                                        // Schema ID
                                         Text {
                                             text: modelData.id
                                             color: theme.muted
-                                            font.pixelSize: 10
+                                            font.pixelSize: 11
                                             elide: Text.ElideRight
-                                            Layout.maximumWidth: 120
-                                            Layout.minimumWidth: 60
+                                            Layout.maximumWidth: 140
                                         }
                                     }
 
                                     MouseArea {
-                                        anchors.fill: parent
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            backend.selectSchema(modelData.id)
-                                            pad.forceActiveFocus()
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Panel {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            Layout.preferredWidth: 340
-                            heading: qsTr("Options")
-
-                            RowLayout {
-                                Layout.fillWidth: true
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    Layout.alignment: Qt.AlignVCenter
-                                    text: qsTr("Chinese mode")
-                                    color: theme.foreground
-                                    font.pixelSize: 13
-                                }
-
-                                Switch {
-                                    checked: !backend.asciiMode
-                                    enabled: backend.ready && !backend.deploying
-                                    focusPolicy: Qt.NoFocus
-                                    Layout.alignment: Qt.AlignVCenter
-                                    onToggled: backend.setAsciiMode(!checked)
-                                }
-                            }
-
-                            RowLayout {
-                                Layout.fillWidth: true
-
-                                Text {
-                                    text: qsTr("Current schema")
-                                    color: theme.muted
-                                    font.pixelSize: 11
-                                }
-
-                                Item { Layout.fillWidth: true }
-
-                                Text {
-                                    Layout.maximumWidth: 210
-                                    Layout.minimumWidth: 80
-                                    text: backend.schemaName
-                                    color: theme.foreground
-                                    font.pixelSize: 12
-                                    elide: Text.ElideRight
-                                }
-                            }
-
-                            // The font of the Quickshell bar widget.  The widget
-                            // is a separate program, the console writes the
-                            // choice to a small JSON file it watches.
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 8
-
-                                Text {
-                                    text: qsTr("Bar font")
-                                    color: theme.muted
-                                    font.pixelSize: 11
-                                }
-
-                                Item { Layout.fillWidth: true }
-
-                                ComboBox {
-                                    id: barFontFamily
-                                    Layout.preferredWidth: 150
-                                    Layout.minimumWidth: 90
-                                    focusPolicy: Qt.NoFocus
-                                    font.pixelSize: 11
-                                    model: [""] + backend.fontFamilies
-                                    textRole: "modelData"
-                                    displayText: currentIndex === 0 ? qsTr("Theme font") : currentText
-                                    currentIndex: {
-                                        if (backend.barFontFamily === "")
-                                            return 0
-                                        var index = model.indexOf(backend.barFontFamily)
-                                        return index < 0 ? 0 : index
-                                    }
-                                    onActivated: backend.setBarFontFamily(currentIndex === 0 ? "" : currentText)
-                                }
-
-                                SpinBox {
-                                    id: barFontSize
-                                    Layout.preferredWidth: 82
-                                    focusPolicy: Qt.NoFocus
-                                    font.pixelSize: 11
-                                    from: 0
-                                    to: 32
-                                    editable: true
-                                    value: backend.barFontSize
-                                    // 0 means: use the font size of the theme.
-                                    textFromValue: function (value) {
-                                        return value === 0 ? qsTr("Auto") : value
-                                    }
-                                    valueFromText: function (text) {
-                                        var parsed = parseInt(text)
-                                        return isNaN(parsed) ? 0 : parsed
-                                    }
-                                    onValueChanged: backend.setBarFontSize(value)
-                                }
-
-                                Button {
-                                    text: qsTr("Reset")
-                                    flat: true
-                                    focusPolicy: Qt.NoFocus
-                                    font.pixelSize: 11
-                                    Layout.preferredWidth: 54
-                                    Layout.preferredHeight: 30
-                                    onClicked: backend.resetBarFont()
-                                }
-                            }
-
-                            Text {
-                                Layout.fillWidth: true
-                                text: qsTr("The font of the candidates shown in the bar. The widget picks it up right away.")
-                                color: theme.muted
-                                font.pixelSize: 10
-                                wrapMode: Text.Wrap
-                            }
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 8
-
-                                Button {
-                                    text: backend.deploying ? qsTr("Deploying…") : qsTr("Redeploy")
-                                    focusPolicy: Qt.NoFocus
-                                    enabled: backend.ready && !backend.deploying
-                                    font.pixelSize: 11
-                                    onClicked: backend.redeploy()
-                                }
-
-                                BusyIndicator {
-                                    running: backend.deploying
-                                    visible: backend.deploying
-                                    implicitWidth: 24
-                                    implicitHeight: 24
-                                }
-
-                                Item { Layout.fillWidth: true }
-
-                                Text {
-                                    visible: backend.deploying
-                                    text: qsTr("Rebuilding the user dictionary")
-                                    color: theme.muted
-                                    font.pixelSize: 10
-                                }
-                            }
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 6
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    Layout.alignment: Qt.AlignVCenter
-                                    text: backend.userDataDir
-                                    color: theme.muted
-                                    font.pixelSize: 10
-                                    elide: Text.ElideMiddle
-                                }
-
-                                Rectangle {
-                                    id: openButton
-                                    Layout.minimumWidth: 48
-                                    Layout.preferredWidth: 52
-                                    Layout.preferredHeight: 24
-                                    radius: Math.min(4, Math.max(0, theme.radius))
-                                    color: openMouse.containsMouse ? theme.input : "transparent"
-                                    border.width: 1
-                                    border.color: theme.border
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: qsTr("Open")
-                                        color: theme.accent
-                                        font.pixelSize: 10
-                                    }
-
-                                    MouseArea {
-                                        id: openMouse
                                         anchors.fill: parent
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: {
-                                            backend.openUserDataDir()
-                                            pad.forceActiveFocus()
+                                            backend.selectSchema(modelData.id)
+                                            compositionPad.forceActiveFocus()
                                         }
                                     }
+
+                                    // Hover effect
+                                    hoverEnabled: true
+                                    states: [
+                                        State {
+                                            when: containsMouse && modelData.id !== backend.currentSchemaId
+                                            PropertyChanges { target: delegate; color: theme.input }
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+
+                        // Deploy controls
+                        Frame {
+                            Layout.fillWidth: true
+                            radius: 10
+                            background: Rectangle {
+                                color: theme.card
+                                radius: 10
+                                border.width: 1
+                                border.color: theme.border
+                            }
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.margins: 16
+                                spacing: 12
+
+                                Button {
+                                    text: backend.deploying ? qsTr("Deploying…") : qsTr("Redeploy")
+                                    enabled: backend.ready && !backend.deploying
+                                    Layout.preferredWidth: 140
+                                    Layout.preferredHeight: 40
+                                    font.pixelSize: 13
+                                    font.weight: Font.Medium
+                                    onClicked: backend.redeploy()
+                                }
+
+                                BusyIndicator {
+                                    visible: backend.deploying
+                                    running: backend.deploying
+                                }
+
+                                Text {
+                                    visible: backend.deploying
+                                    text: qsTr("Rebuilding the user dictionary…")
+                                    color: theme.muted
+                                    font.pixelSize: 12
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                Button {
+                                    text: qsTr("Open user data dir")
+                                    flat: true
+                                    onClicked: backend.openUserDataDir()
                                 }
                             }
                         }
                     }
+                }
 
-                    // ===== Quickshell + Session (side by side) =====
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 230
-                        spacing: 14
+                // ====================================================
+                // PAGE 3: BAR WIDGET
+                // ====================================================
+                Page {
+                    id: pageBarWidget
 
-                        Panel {
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 20
+                        spacing: 16
+
+                        // Header
+                        RowLayout {
                             Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            Layout.preferredWidth: 500
-                            heading: qsTr("Quickshell")
-                            note: backend.statusEnabled ? qsTr("Live") : ""
+                            spacing: 12
+
+                            Text {
+                                text: qsTr("Quickshell Bar Widget")
+                                color: theme.foreground
+                                font.pixelSize: 22
+                                font.weight: Font.Bold
+                            }
+
+                            Text {
+                                text: backend.statusEnabled ? qsTr("Live") : qsTr("Disabled")
+                                color: backend.statusEnabled ? theme.accent : theme.muted
+                                font.pixelSize: 13
+                                font.weight: Font.Medium
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+
+                            Item { Layout.fillWidth: true }
+
+                            Switch {
+                                checked: backend.statusEnabled
+                                focusPolicy: Qt.NoFocus
+                                Layout.alignment: Qt.AlignVCenter
+                                onToggled: backend.setStatusEnabled(checked)
+                                ToolTip.text: qsTr("Publish candidates to the bar widget")
+                            }
+                        }
+
+                        // Live preview of the bar widget
+                        Frame {
+                            id: barPreviewFrame
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 80
+                            Layout.minimumHeight: 72
+                            radius: 10
+                            background: Rectangle {
+                                color: theme.card
+                                radius: 10
+                                border.width: 1
+                                border.color: theme.border
+                            }
 
                             RowLayout {
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                spacing: 16
+                                anchors.fill: parent
+                                anchors.margins: 16
+                                spacing: 12
 
-                                ColumnLayout {
-                                    Layout.preferredWidth: 280
-                                    Layout.minimumWidth: 200
-                                    Layout.maximumWidth: 400
-                                    Layout.fillHeight: true
+                                // Badge
+                                Rectangle {
+                                    implicitWidth: 44
+                                    implicitHeight: 36
+                                    radius: 8
+                                    color: theme.accent
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: "中"
+                                        color: theme.accentForeground
+                                        font.pixelSize: previewFontSize
+                                        font.weight: Font.DemiBold
+                                    }
+                                }
+
+                                // Candidates preview
+                                RowLayout {
                                     spacing: 8
 
-                                    RowLayout {
-                                        Layout.fillWidth: true
+                                    Repeater {
+                                        model: ["你好", "妳好", "您好", "您好嗎", "你好呀"]
+                                        delegate: Rectangle {
+                                            width: Math.max(72, textItem.implicitWidth + 20)
+                                            height: 40
+                                            radius: 8
+                                            color: index === 0 ? theme.accent : theme.input
+                                            border.width: index === 0 ? 0 : 1
+                                            border.color: theme.border
 
-                                        Text {
-                                            Layout.fillWidth: true
-                                            Layout.alignment: Qt.AlignVCenter
-                                            text: qsTr("Publish candidates live")
-                                            color: theme.foreground
-                                            font.pixelSize: 13
-                                        }
+                                            RowLayout {
+                                                anchors.centerIn: parent
+                                                spacing: 6
 
-                                        Switch {
-                                            checked: backend.statusEnabled
-                                            focusPolicy: Qt.NoFocus
-                                            Layout.alignment: Qt.AlignVCenter
-                                            onToggled: backend.setStatusEnabled(checked)
+                                                Text {
+                                                    id: labelItem
+                                                    text: ["1", "2", "3", "4", "5"][index]
+                                                    color: index === 0 ? theme.accentForeground : theme.muted
+                                                    font.pixelSize: 10
+                                                    opacity: 0.8
+                                                }
+
+                                                Text {
+                                                    id: textItem
+                                                    text: modelData
+                                                    color: index === 0 ? theme.accentForeground : theme.foreground
+                                                    font.family: previewFontFamily
+                                                    font.pixelSize: previewFontSize
+                                                    font.weight: index === 0 ? Font.Medium : Font.Normal
+                                                }
+                                            }
                                         }
                                     }
 
                                     Text {
-                                        Layout.fillWidth: true
-                                        text: backend.statusPath
+                                        visible: true
+                                        Layout.alignment: Qt.AlignVCenter
+                                        text: "‹1/3›"
                                         color: theme.muted
-                                        font.family: "monospace"
-                                        font.pixelSize: 10
-                                        elide: Text.ElideMiddle
+                                        font.pixelSize: 11
+                                    }
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                // Settings file indicator
+                                Text {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    text: qsTr("Settings: %1").arg(backend.barSettingsPath)
+                                    color: theme.muted
+                                    font.family: "monospace"
+                                    font.pixelSize: 10
+                                    elide: Text.ElideLeft
+                                }
+                            }
+                        }
+
+                        // Font settings
+                        Frame {
+                            id: fontSettingsFrame
+                            Layout.fillWidth: true
+                            radius: 10
+                            background: Rectangle {
+                                color: theme.card
+                                radius: 10
+                                border.width: 1
+                                border.color: theme.border
+                            }
+
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 16
+                                spacing: 14
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: qsTr("Font")
+                                    color: theme.foreground
+                                    font.pixelSize: 15
+                                    font.weight: Font.DemiBold
+                                }
+
+                                // Font family
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 12
+
+                                    Text {
+                                        Layout.preferredWidth: 100
+                                        Layout.alignment: Qt.AlignVCenter
+                                        text: qsTr("Family")
+                                        color: theme.muted
+                                        font.pixelSize: 13
                                     }
 
-                                    Item { Layout.fillHeight: true }
-
-                                    RowLayout {
+                                    ComboBox {
+                                        id: fontFamilyCombo
                                         Layout.fillWidth: true
-                                        spacing: 8
-
-                                        Button {
-                                            text: qsTr("Copy JSON")
-                                            flat: true
-                                            focusPolicy: Qt.NoFocus
-                                            font.pixelSize: 11
-                                            onClicked: backend.copyStatus()
+                                        Layout.minimumWidth: 200
+                                        Layout.maximumWidth: 360
+                                        Layout.preferredHeight: 38
+                                        focusPolicy: Qt.NoFocus
+                                        model: [""] + backend.fontFamilies
+                                        textRole: "modelData"
+                                        displayText: currentIndex === 0 ? qsTr("Theme font (auto)") : currentText
+                                        currentIndex: {
+                                            if (backend.barFontFamily === "") return 0
+                                            var idx = model.indexOf(backend.barFontFamily)
+                                            return idx < 0 ? 0 : idx
                                         }
+                                        onActivated: {
+                                            var val = currentIndex === 0 ? "" : currentText
+                                            backend.setBarFontFamily(val)
+                                        }
+                                        ToolTip.text: qsTr("Font family for bar candidates")
+                                    }
+                                }
+
+                                // Font size
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 12
+
+                                    Text {
+                                        Layout.preferredWidth: 100
+                                        Layout.alignment: Qt.AlignVCenter
+                                        text: qsTr("Size")
+                                        color: theme.muted
+                                        font.pixelSize: 13
+                                    }
+
+                                    SpinBox {
+                                        id: fontSizeSpin
+                                        Layout.preferredWidth: 110
+                                        Layout.preferredHeight: 38
+                                        focusPolicy: Qt.NoFocus
+                                        from: 0
+                                        to: 32
+                                        editable: true
+                                        value: backend.barFontSize
+                                        textFromValue: function (v) { return v === 0 ? qsTr("Auto") : v }
+                                        valueFromText: function (t) { var p = parseInt(t); return isNaN(p) ? 0 : p }
+                                        onValueChanged: backend.setBarFontSize(value)
+                                        ToolTip.text: qsTr("Font size (0 = theme default)")
+                                    }
+
+                                    Button {
+                                        text: qsTr("Reset")
+                                        flat: true
+                                        Layout.preferredWidth: 80
+                                        Layout.preferredHeight: 38
+                                        onClicked: backend.resetBarFont()
+                                        ToolTip.text: qsTr("Reset to theme defaults")
+                                    }
+
+                                    Item { Layout.fillWidth: true }
+                                }
+
+                                // Note
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: qsTr("Changes take effect immediately on the bar widget. The widget watches ~/.config/omarchy-rime-go/bar.json")
+                                    color: theme.muted
+                                    font.pixelSize: 11
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+                        }
+
+                        // Status JSON viewer
+                        Frame {
+                            id: jsonFrame
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.minimumHeight: 200
+                            radius: 10
+                            background: Rectangle {
+                                color: theme.card
+                                radius: 10
+                                border.width: 1
+                                border.color: theme.border
+                            }
+
+                            ColumnLayout {
+                                anchors.fill: parent
+                                spacing: 0
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 44
+                                    anchors.margins: { left: 14; right: 14; top: 10; bottom: 6 }
+                                    spacing: 8
+
+                                    Text {
+                                        text: qsTr("Live JSON (published to %1)").arg(backend.statusPath)
+                                        color: theme.foreground
+                                        font.pixelSize: 14
+                                        font.weight: Font.DemiBold
+                                    }
+
+                                    Item { Layout.fillWidth: true }
+
+                                    ToolButton {
+                                        text: qsTr("Copy")
+                                        onClicked: backend.copyStatus()
+                                        ToolTip.text: qsTr("Copy JSON to clipboard")
                                     }
                                 }
 
                                 Rectangle {
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
-                                    Layout.minimumWidth: 160
-                                    Layout.minimumHeight: 90
+                                    anchors.margins: { left: 14; right: 14; bottom: 14 }
                                     color: theme.input
-                                    radius: Math.min(6, Math.max(0, theme.radius))
+                                    radius: 8
                                     border.width: 1
                                     border.color: theme.border
 
                                     Flickable {
                                         id: jsonFlick
-
                                         anchors.fill: parent
-                                        anchors.margins: 10
+                                        anchors.margins: 12
                                         contentWidth: width
                                         contentHeight: jsonText.height
                                         clip: true
 
                                         Text {
                                             id: jsonText
-
                                             width: jsonFlick.width
                                             text: backend.statusJson
                                             color: theme.foreground
                                             font.family: "monospace"
-                                            font.pixelSize: 10
+                                            font.pixelSize: 11
+                                            lineHeight: 1.35
                                             wrapMode: Text.WrapAnywhere
                                         }
 
-                                        ScrollBar.vertical: ScrollBar {}
+                                        ScrollBar.vertical: ScrollBar { }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ====================================================
+                // PAGE 4: SESSION / STATUS
+                // ====================================================
+                Page {
+                    id: pageSession
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 20
+                        spacing: 16
+
+                        Text {
+                            text: qsTr("Session & System")
+                            color: theme.foreground
+                            font.pixelSize: 22
+                            font.weight: Font.Bold
+                        }
+
+                        // Session info card
+                        Frame {
+                            Layout.fillWidth: true
+                            radius: 10
+                            background: Rectangle {
+                                color: theme.card
+                                radius: 10
+                                border.width: 1
+                                border.color: theme.border
+                            }
+
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 16
+                                spacing: 10
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text {
+                                        text: qsTr("Session: %1").arg(backend.sessionLabel)
+                                        color: theme.foreground
+                                        font.pixelSize: 15
+                                        font.weight: Font.DemiBold
+                                    }
+                                }
+
+                                GridLayout {
+                                    Layout.fillWidth: true
+                                    columns: 2
+                                    columnSpacing: 24
+                                    rowSpacing: 12
+
+                                    StatusRow { label: qsTr("Desktop"); value: backend.sessionBackend; icon: "\uE864" }
+                                    StatusRow { label: qsTr("Compositor"); value: backend.desktopName; icon: "\uE7F0" }
+                                    StatusRow { label: qsTr("Rime user dir"); value: backend.userDataDir; icon: "\uE2C7" }
+                                }
+
+                                Item { Layout.fillHeight: true; implicitHeight: 8 }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: 1
+                                    color: theme.border
+                                }
+                            }
+                        }
+
+                        // Services status
+                        Frame {
+                            Layout.fillWidth: true
+                            radius: 10
+                            background: Rectangle {
+                                color: theme.card
+                                radius: 10
+                                border.width: 1
+                                border.color: theme.border
+                            }
+
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 16
+                                spacing: 12
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: qsTr("Services")
+                                    color: theme.foreground
+                                    font.pixelSize: 15
+                                    font.weight: Font.DemiBold
+                                }
+
+                                GridLayout {
+                                    Layout.fillWidth: true
+                                    columns: 2
+                                    columnSpacing: 24
+                                    rowSpacing: 12
+
+                                    ServiceRow {
+                                        name: "fcitx5"
+                                        running: backend.fcitxRunning
+                                        description: backend.fcitxRunning ? qsTr("Holds global input focus") : qsTr("Not running")
+                                    }
+
+                                    ServiceRow {
+                                        name: "omarchy-rime daemon"
+                                        running: backend.daemonRunning
+                                        description: backend.daemonRunning ? qsTr("Wayland + X11 input method") : qsTr("Not running")
+                                    }
+
+                                    ServiceRow {
+                                        name: "Quickshell"
+                                        running: backend.quickshellRunning
+                                        description: backend.quickshellRunning ? qsTr("Bar host running") : qsTr("Not running")
+                                    }
+
+                                    ServiceRow {
+                                        name: "Bar widget"
+                                        running: backend.quickshellRunning && backend.statusEnabled
+                                        description: backend.statusEnabled ? qsTr("Publishing candidates") : qsTr("Not publishing")
                                     }
                                 }
                             }
                         }
 
-                        Panel {
+                        // User data dir
+                        Frame {
                             Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            Layout.preferredWidth: 300
-                            heading: qsTr("Session")
-                            note: backend.sessionLabel
-
-                            RowLayout {
-                                Layout.fillWidth: true
-
-                                Text {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    text: "fcitx5"
-                                    color: theme.muted
-                                    font.pixelSize: 11
-                                }
-
-                                Item { Layout.fillWidth: true }
-
-                                Rectangle {
-                                    implicitWidth: 7
-                                    implicitHeight: 7
-                                    radius: 3.5
-                                    Layout.alignment: Qt.AlignVCenter
-                                    color: backend.fcitxRunning ? theme.accent : theme.border
-                                }
-
-                                Text {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    text: backend.fcitxRunning ? qsTr("Running") : qsTr("Not running")
-                                    color: theme.foreground
-                                    font.pixelSize: 12
-                                }
-                            }
-
-                            Text {
-                                Layout.fillWidth: true
-                                visible: backend.fcitxRunning
-                                text: qsTr("fcitx5 holds the global input focus right now. This window still uses its own Rime engine.")
-                                color: theme.muted
-                                font.pixelSize: 10
-                                wrapMode: Text.Wrap
+                            radius: 10
+                            background: Rectangle {
+                                color: theme.card
+                                radius: 10
+                                border.width: 1
+                                border.color: theme.border
                             }
 
                             RowLayout {
-                                Layout.fillWidth: true
+                                anchors.fill: parent
+                                anchors.margins: 16
+                                spacing: 12
 
-                                Text {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    text: qsTr("Rime daemon")
-                                    color: theme.muted
-                                    font.pixelSize: 11
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+
+                                    Text {
+                                        text: qsTr("Rime user data directory")
+                                        color: theme.foreground
+                                        font.pixelSize: 14
+                                        font.weight: Font.DemiBold
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: backend.userDataDir
+                                        color: theme.muted
+                                        font.family: "monospace"
+                                        font.pixelSize: 11
+                                        elide: Text.ElideMiddle
+                                    }
                                 }
 
-                                Item { Layout.fillWidth: true }
-
-                                Rectangle {
-                                    implicitWidth: 7
-                                    implicitHeight: 7
-                                    radius: 3.5
-                                    Layout.alignment: Qt.AlignVCenter
-                                    color: backend.daemonRunning ? theme.accent : theme.border
-                                }
-
-                                Text {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    text: backend.daemonRunning ? qsTr("Running") : qsTr("Not running")
-                                    color: theme.foreground
-                                    font.pixelSize: 12
-                                }
-                            }
-
-                            RowLayout {
-                                Layout.fillWidth: true
-
-                                Text {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    text: qsTr("Quickshell")
-                                    color: theme.muted
-                                    font.pixelSize: 11
-                                }
-
-                                Item { Layout.fillWidth: true }
-
-                                Rectangle {
-                                    implicitWidth: 7
-                                    implicitHeight: 7
-                                    radius: 3.5
-                                    Layout.alignment: Qt.AlignVCenter
-                                    color: backend.quickshellRunning ? theme.accent : theme.border
-                                }
-
-                                Text {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    text: backend.quickshellRunning ? qsTr("Running") : qsTr("Not running")
-                                    color: theme.foreground
-                                    font.pixelSize: 12
+                                Button {
+                                    text: qsTr("Open")
+                                    Layout.preferredWidth: 100
+                                    Layout.preferredHeight: 40
+                                    font.pixelSize: 13
+                                    onClicked: backend.openUserDataDir()
                                 }
                             }
                         }
                     }
                 }
             }
-
-            // Footer -------------------------------------------------------
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 14
-
-                KeyHint { keys: "Space"; label: qsTr("Commit") }
-                KeyHint { keys: "1–9"; label: qsTr("Select") }
-                KeyHint { keys: "← →"; label: qsTr("Pages") }
-                KeyHint { keys: "Esc"; label: qsTr("Clear composition") }
-                KeyHint { keys: "F1"; label: qsTr("Shortcuts") }
-
-                Item { Layout.fillWidth: true }
-
-                Text {
-                    text: qsTr("Version %1").arg("0.1.0")
-                    color: theme.muted
-                    font.pixelSize: 11
-                }
-            }
         }
+    }
 
-        // Copy toast -----------------------------------------------------
-        Rectangle {
-            id: toast
+    // ============================================================
+    // COPY TOAST
+    // ============================================================
+    Rectangle {
+        id: toast
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 80
+        width: toastText.implicitWidth + 32
+        height: 38
+        radius: height / 2
+        color: theme.foreground
+        opacity: 0
+        visible: opacity > 0
+        z: 100
 
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 64
-            width: toastText.implicitWidth + 30
-            height: 34
-            radius: height / 2
-            color: theme.foreground
-            opacity: 0
-            visible: opacity > 0
-            z: 30
+        Behavior on opacity { NumberAnimation { duration: 150 } }
 
-            Behavior on opacity { NumberAnimation { duration: 150 } }
-
-            Text {
-                id: toastText
-                anchors.centerIn: parent
-                text: qsTr("Copied")
-                color: theme.background
-                font.pixelSize: 12
-            }
+        Text {
+            id: toastText
+            anchors.centerIn: parent
+            text: qsTr("Copied")
+            color: theme.background
+            font.pixelSize: 13
+            font.weight: Font.Medium
         }
+    }
 
-        Timer {
-            id: toastTimer
-            interval: 1200
-            onTriggered: toast.opacity = 0
+    Timer {
+        id: toastTimer
+        interval: 1400
+        onTriggered: toast.opacity = 0
+    }
+
+    Connections {
+        target: backend
+        function onCopied() {
+            toast.opacity = 1
+            toastTimer.restart()
         }
+    }
 
-        Connections {
-            target: backend
+    // ============================================================
+    // HELP OVERLAY
+    // ============================================================
+    Rectangle {
+        id: helpOverlay
+        anchors.fill: parent
+        visible: win.helpVisible
+        color: "#AA000000"
+        z: 200
 
-            function onCopied() {
-                toast.opacity = 1
-                toastTimer.restart()
-            }
-        }
-
-        // Help -----------------------------------------------------------
-        Rectangle {
-            id: helpOverlay
-
+        MouseArea {
             anchors.fill: parent
-            visible: win.helpVisible
-            color: "#99000000"
-            z: 50
+            onClicked: win.helpVisible = false
+        }
 
-            MouseArea {
+        Rectangle {
+            id: helpCard
+            width: Math.min(620, win.width - 80)
+            height: helpColumn.implicitHeight + 48
+            anchors.centerIn: parent
+            radius: 14
+            color: theme.card
+            border.width: 1
+            border.color: theme.border
+
+            MouseArea { anchors.fill: parent }
+
+            ColumnLayout {
+                id: helpColumn
                 anchors.fill: parent
-                onClicked: win.helpVisible = false
-            }
+                anchors.margins: 24
+                spacing: 12
 
-            Rectangle {
-                id: helpCard
-
-                width: Math.min(680, win.width - 80)
-                height: helpColumn.implicitHeight + 48
-                anchors.centerIn: parent
-                radius: Math.min(14, Math.max(0, theme.radius))
-                color: theme.card
-                border.width: 1
-                border.color: theme.border
-
-                MouseArea { anchors.fill: parent }
-
-                ColumnLayout {
-                    id: helpColumn
-
-                    anchors.fill: parent
-                    anchors.margins: 24
-                    spacing: 10
-
-                    RowLayout {
-                        Layout.fillWidth: true
-
-                        Text {
-                            text: qsTr("Keyboard shortcuts")
-                            color: theme.foreground
-                            font.pixelSize: 18
-                            font.weight: Font.DemiBold
-                        }
-
-                        Item { Layout.fillWidth: true }
-
-                        Button {
-                            text: qsTr("Close")
-                            flat: true
-                            focusPolicy: Qt.NoFocus
-                            onClicked: win.helpVisible = false
-                        }
-                    }
-
-                    KeyHint { keys: "Space"; label: qsTr("Commit the highlighted candidate, or add a space") }
-                    KeyHint { keys: "1–9"; label: qsTr("Select a candidate") }
-                    KeyHint { keys: "← →"; label: qsTr("Change candidate page") }
-                    KeyHint { keys: "Esc"; label: qsTr("Clear the composition") }
-                    KeyHint { keys: "Ctrl+Z"; label: qsTr("Undo committed text") }
-                    KeyHint { keys: "Ctrl+Shift+Z"; label: qsTr("Redo committed text") }
-                    KeyHint { keys: "F1"; label: qsTr("Show or hide this help") }
-                    KeyHint { keys: "Ctrl+Q"; label: qsTr("Quit") }
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.topMargin: 6
-                        implicitHeight: 1
-                        color: theme.border
-                    }
-
+                RowLayout {
+                    Layout.fillWidth: true
                     Text {
-                        Layout.fillWidth: true
-                        text: qsTr("About")
+                        text: qsTr("Keyboard shortcuts")
                         color: theme.foreground
                         font.pixelSize: 18
-                        font.weight: Font.DemiBold
+                        font.weight: Font.Bold
                     }
-
-                    Text {
-                        Layout.fillWidth: true
-                        wrapMode: Text.Wrap
-                        text: qsTr("This window runs an embedded librime engine, so the composition, candidates, and commits above are real. Global Wayland and X11 input is still handled by fcitx5 until the omarchy-rime daemon takes over; the Quickshell panel shows the state format that daemon will publish.")
-                        color: theme.muted
-                        font.pixelSize: 12
-                        lineHeight: 1.3
+                    Item { Layout.fillWidth: true }
+                    Button {
+                        text: qsTr("Close")
+                        flat: true
+                        focusPolicy: Qt.NoFocus
+                        onClicked: win.helpVisible = false
                     }
                 }
+
+                KeyHint { keys: "Space"; label: qsTr("Commit the highlighted candidate (or add a space)") }
+                KeyHint { keys: "1–9"; label: qsTr("Select a candidate by number") }
+                KeyHint { keys: "← →"; label: qsTr("Change candidate page") }
+                KeyHint { keys: "Esc"; label: qsTr("Clear the composition") }
+                KeyHint { keys: "Ctrl+Z"; label: qsTr("Undo committed text") }
+                KeyHint { keys: "Ctrl+Shift+Z"; label: qsTr("Redo committed text") }
+                KeyHint { keys: "F1"; label: qsTr("Show/hide this help") }
+                KeyHint { keys: "Ctrl+1–4"; label: qsTr("Switch tabs") }
+                KeyHint { keys: "Ctrl+Q"; label: qsTr("Quit") }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 6
+                    implicitHeight: 1
+                    color: theme.border
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: qsTr("About")
+                    color: theme.foreground
+                    font.pixelSize: 18
+                    font.weight: Font.Bold
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: qsTr("This console runs an embedded librime engine — the composition, candidates, and committed text above are real. The global Wayland/X11 input method is the separate <b>omarchy-rime</b> daemon. The Quickshell bar widget shows the state format that daemon publishes. Use <b>Redeploy</b> to push configuration changes to the daemon.")
+                    color: theme.muted
+                    font.pixelSize: 12
+                    lineHeight: 1.35
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: qsTr("<b>Rime test 3</b> is a separate GTK3 test application in /tmp/opencode/ used for manual testing — it is <b>not part of this project</b> and can be deleted.")
+                    color: theme.accent
+                    font.pixelSize: 11
+                    lineHeight: 1.35
+                }
             }
+        }
+    }
+}
+
+// ============================================================
+// REUSABLE COMPONENTS (inline for single-file simplicity)
+// ============================================================
+
+Component {
+    id: tabButtonComponent
+    TabButton {}
+}
+
+Component {
+    id: statusPillComponent
+    StatusPill {}
+}
+
+Component {
+    id: statusRowComponent
+    StatusRow {}
+}
+
+Component {
+    id: serviceRowComponent
+    ServiceRow {}
+}
+
+Component {
+    id: keyHintComponent
+    KeyHint {}
+}
+
+// ============================================================
+// TabButton
+// ============================================================
+Component.onCompleted: {
+    // These are defined as inline Components below
+}
+
+// TabButton
+Item {
+    id: TabButton
+    Layout.fillWidth: true
+    Layout.preferredHeight: 44
+    property string text: ""
+    property string icon: ""
+    property bool checked: false
+    signal clicked
+
+    Rectangle {
+        anchors.fill: parent
+        radius: 8
+        color: checked ? theme.accent : (containsMouse ? theme.input : "transparent")
+        border.width: 1
+        border.color: checked ? "transparent" : theme.border
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.margins: { left: 14; right: 14 }
+            spacing: 10
+
+            Text {
+                text: icon
+                color: checked ? theme.accentForeground : (containsMouse ? theme.foreground : theme.muted)
+                font.pixelSize: 18
+            }
+
+            Text {
+                text: tabButton.text
+                color: checked ? theme.accentForeground : (containsMouse ? theme.foreground : theme.muted)
+                font.pixelSize: 13
+                font.weight: checked ? Font.DemiBold : Font.Normal
+            }
+        }
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: tabButton.clicked()
+    }
+
+    states: [
+        State {
+            when: checked
+            PropertyChanges { target: tabButton; scale: 0.98 }
+        }
+    ]
+    Behavior on scale { NumberAnimation { duration: 80 } }
+}
+
+// StatusPill
+Item {
+    id: StatusPill
+    Layout.fillWidth: true
+    Layout.preferredHeight: 28
+    property string label: ""
+    property color dotColor: theme.muted
+
+    RowLayout {
+        anchors.fill: parent
+        anchors.margins: { left: 10; right: 10 }
+        spacing: 8
+
+        Rectangle {
+            implicitWidth: 7
+            implicitHeight: 7
+            radius: 3.5
+            Layout.alignment: Qt.AlignVCenter
+            color: statusPill.dotColor
+        }
+
+        Text {
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignVCenter
+            text: statusPill.label
+            color: theme.muted
+            font.pixelSize: 11
+            elide: Text.ElideRight
+        }
+    }
+}
+
+// StatusRow (for session info)
+Item {
+    id: StatusRow
+    Layout.fillWidth: true
+    Layout.preferredHeight: 28
+    property string label: ""
+    property string value: ""
+    property string icon: ""
+
+    RowLayout {
+        anchors.fill: parent
+        spacing: 8
+
+        Text {
+            text: statusRow.icon
+            color: theme.muted
+            font.pixelSize: 16
+        }
+
+        Text {
+            text: statusRow.label + ":"
+            color: theme.muted
+            font.pixelSize: 12
+        }
+
+        Text {
+            Layout.fillWidth: true
+            text: statusRow.value
+            color: theme.foreground
+            font.family: "monospace"
+            font.pixelSize: 11
+            elide: Text.ElideMiddle
+        }
+    }
+}
+
+// ServiceRow
+Item {
+    id: ServiceRow
+    Layout.fillWidth: true
+    Layout.preferredHeight: 36
+    property string name: ""
+    property bool running: false
+    property string description: ""
+
+    RowLayout {
+        anchors.fill: parent
+        spacing: 12
+
+        Rectangle {
+            implicitWidth: 9
+            implicitHeight: 9
+            radius: 4.5
+            Layout.alignment: Qt.AlignVCenter
+            color: serviceRow.running ? theme.accent : theme.border
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 1
+
+            Text {
+                text: serviceRow.name
+                color: theme.foreground
+                font.pixelSize: 13
+                font.weight: Font.Medium
+            }
+
+            Text {
+                text: serviceRow.description
+                color: theme.muted
+                font.pixelSize: 11
+            }
+        }
+    }
+}
+
+// KeyHint
+Item {
+    id: KeyHint
+    Layout.fillWidth: true
+    Layout.preferredHeight: 24
+    property string keys: ""
+    property string label: ""
+
+    RowLayout {
+        anchors.fill: parent
+        spacing: 10
+
+        Rectangle {
+            Layout.preferredWidth: 90
+            Layout.preferredHeight: 22
+            radius: 4
+            color: theme.input
+            border.width: 1
+            border.color: theme.border
+
+            Text {
+                anchors.centerIn: parent
+                text: keyHint.keys
+                color: theme.muted
+                font.family: "monospace"
+                font.pixelSize: 11
+            }
+        }
+
+        Text {
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignVCenter
+            text: keyHint.label
+            color: theme.foreground
+            font.pixelSize: 12
         }
     }
 }
