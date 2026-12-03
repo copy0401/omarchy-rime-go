@@ -20,7 +20,10 @@
 ### 全域輸入
 - [x] Wayland `input-method-v2` + virtual keyboard。
 - [x] X11 XIM（GTK3 preedit、feedback、caret、上屏）。
-- [x] 未消耗按鍵轉發、長按 Backspace 重複、Ctrl+Space 切換並清除組字。
+- [x] 未消耗按鍵轉發、Ctrl+Space 切換並清除組字。
+- [x] ~~長按 Backspace 重複~~（已停用）：合成 repeat 在 commit 前後仍發鍵，
+      剛輸入的字馬上被刪；`set_repeat_consumed` 一律傳 0，長按一次只刪一碼，
+      C 層機制保留待日後以 flag 恢復。
 - [x] 單一實例鎖、席位被搶時退避重試與錯誤狀態。
 - [x] fcitx 相容 D-Bus controller，Omarchy 原生鍵盤小工具與 Super+I 可用。
 - [x] `takeover.sh`／`restore-fcitx5.sh`，處理 fcitx5 自動重啟與 XDG autostart。

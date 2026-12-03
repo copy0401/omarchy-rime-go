@@ -269,9 +269,13 @@ func (b *WaylandBackend) handleKey(serial, tm, keycode, state uint32) {
 	}
 
 	debugLog("key consumed, preedit=%q commit=%q\n", ctx.Composition.Preedit, ctx.Commit)
-	// Rime consumed the key: holding it (Backspace, the arrows) has to
-	// repeat, the compositor does not repeat keys into a keyboard grab.
-	C.omarchy_im_set_repeat_consumed(b.im, C.uint32_t(keycode), 1)
+	// The compositor does not repeat keys into a keyboard grab, so holding
+	// Backspace (and the arrows) used to repeat through the synthetic
+	// repeat timer below.  That timer kept firing around commits and
+	// freshly typed input was deleted right away, so the synthetic repeat
+	// is disabled for now: holding a key deletes one code per press.
+	// To bring repeat back, arm the timer here with set_repeat_consumed(1).
+	C.omarchy_im_set_repeat_consumed(b.im, C.uint32_t(keycode), 0)
 	b.rememberSwallowed(keycode)
 	b.applyContext(ctx)
 }

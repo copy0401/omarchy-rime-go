@@ -160,6 +160,11 @@ omarchy-rime-go/
     消耗鍵把候選清空且 preedit 非空時自動 `api_commit_composition`。
     重置點：TakeCommit 有內容、ClearComposition、CommitComposition、createSession。
 
+21. **合成 repeat 已停用**：Wayland grab 內 compositor 不重複被 Rime 消耗的鍵，
+    原本由 `set_repeat_consumed(keycode, 1)` 武裝 C 層計時器做長按連續刪除；實測
+    commit 前後計時器仍發合成鍵，剛輸入的字會被馬上刪掉。目前一律傳 0（按一次
+    刪一碼），`wayland_c.c` 的 repeat 機制保留，恢復時把消耗分支改回 1（或做成 flag）。
+
 ## 給 Agent 的工作規範
 
 0. **QML 修改先過語法檢查**：`./bin/build` 會先跑 `scripts/check-qml.sh`。QML 文件只能有一個根物件；不要把多個 `Component`／`Item` 放在 `ApplicationWindow` 後面。自訂元件應拆成獨立 `.qml` 檔並加入 `resources.qrc`。修改後必須實際啟動主控台，不能只看編譯成功。
