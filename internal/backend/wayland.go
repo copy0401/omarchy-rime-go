@@ -40,6 +40,12 @@ type WaylandBackend struct {
 	schemaName    string
 	unavailable   bool
 	pendingCommit string
+
+	// inlinePreedit reports whether the typed preedit is shown inline in the
+	// focused client.  When it is off the preedit is only rendered on the bar
+	// widget (internal/quickshell) and the client never receives a preedit
+	// update, which removes the Wayland input-method round-trip latency.
+	inlinePreedit bool
 }
 
 // The protocol callbacks are plain C functions, so the backend instance is
@@ -293,6 +299,10 @@ func (b *WaylandBackend) rememberSwallowed(keycode uint32) {
 
 // applyContext sends the preedit and the committed text of the Rime
 // session to the focused client.
+//
+// When the inline preedit is disabled the client only ever receives committed
+// text.  The typed preedit is rendered on the bar widget instead, so the
+// input-method round-trip (and its latency) is skipped for every keystroke.
 func (b *WaylandBackend) applyContext(ctx *rime.Context) {
 	if ctx == nil {
 		return
@@ -309,11 +319,17 @@ func (b *WaylandBackend) applyContext(ctx *rime.Context) {
 		b.havePreedit = false
 		b.mu.Unlock()
 
-		if havePreedit {
+		if havePreedit && b.inlineEnabled() {
 			empty := C.CString("")
 			C.omarchy_im_set_preedit(b.im, empty, 0, 0)
 			C.free(unsafe.Pointer(empty))
 		}
+		return
+	}
+
+	if !b.inlineEnabled() {
+		// The preedit lives on the bar widget; the client never sees it and
+		// there is nothing to keep in sync here.
 		return
 	}
 
@@ -340,6 +356,21 @@ func (b *WaylandBackend) applyContext(ctx *rime.Context) {
 	b.mu.Lock()
 	b.havePreedit = true
 	b.mu.Unlock()
+}
+
+// inlineEnabled reports whether the typed preedit is shown inline in the
+// focused client.
+func (b *WaylandBackend) inlineEnabled() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.inlinePreedit
+}
+
+// SetInline enables or disables the inline preedit in the focused client.
+func (b *WaylandBackend) SetInline(enabled bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.inlinePreedit = enabled
 }
 
 // toggleASCII switches between the Chinese and the ASCII mode.

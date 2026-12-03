@@ -40,6 +40,9 @@ BarWidget {
   readonly property bool composing: input.class === "composing"
   readonly property bool ascii: input.class === "ascii"
   readonly property bool ready: composing || ascii || input.class === "idle"
+  // When the daemon runs with --no-inline the typed code is not shown in the
+  // text field; the bar shows it here instead.
+  readonly property bool showPreedit: input.inline !== true
 
   // Candidates per page: the engine's page_size, capped by the widget
   // setting.  The candidate list from the daemon is one page already.
@@ -175,9 +178,17 @@ BarWidget {
       onWheelMoved: delta => root.turnPage(delta > 0)
     }
 
-    // The typed code (preedit) is deliberately not shown: it lives in the
-    // text field the user is typing in, repeating it on the bar would only
-    // double it.
+    // The typed code (preedit) is shown on the bar only when the daemon
+    // renders it there instead of in the text field (--no-inline).  When the
+    // client shows it inline, repeating it on the bar would only double it.
+    Text {
+      visible: root.composing && root.showPreedit && root.preedit !== ""
+      text: root.preedit
+      color: root.mutedColor
+      font.family: root.textFontFamily
+      font.pixelSize: root.textFontSize
+      y: (button.height - height) / 2
+    }
 
     Repeater {
       // An integer model makes modelData the index; hand the Repeater the

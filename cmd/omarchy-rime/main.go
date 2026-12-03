@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	version = "0.3.0"
+	version = "0.3.1"
 	appName = "omarchy-rime"
 )
 
@@ -45,6 +45,7 @@ func main() {
 		enableDBus    = flag.Bool("dbus", true, "Expose the fcitx controller interface for Quickshell")
 		dbusName      = flag.String("dbus-name", fcitx.BusName, "D-Bus name for the fcitx controller")
 		foreground    = flag.Bool("foreground", false, "Run in foreground (don't daemonize)")
+		noInline      = flag.Bool("no-inline", false, "Do not show the preedit inline in the client; render it on the bar widget instead (avoids input-method round-trip latency)")
 	)
 	flag.Parse()
 
@@ -125,6 +126,7 @@ func main() {
 	log.Printf("User dir: %s", *userDir)
 	log.Printf("Quickshell state path: %s", *statePath)
 	log.Printf("Wayland: %v, X11: %v", *enableWayland, *enableX11)
+	log.Printf("Inline preedit: %v", !*noInline)
 
 	// Initialize Rime engine
 	engine, err := rime.NewEngine(rime.Config{
@@ -153,6 +155,7 @@ func main() {
 		if err != nil {
 			log.Printf("Warning: Wayland backend failed to initialize: %v", err)
 		} else {
+			wlBackend.SetInline(!*noInline)
 			if err := wlBackend.Start(); err != nil {
 				log.Printf("Warning: Wayland backend failed to start: %v", err)
 			}
@@ -165,6 +168,7 @@ func main() {
 		if err != nil {
 			log.Printf("Warning: X11 backend failed to initialize: %v", err)
 		} else {
+			x11Backend.SetInline(!*noInline)
 			if err := x11Backend.Start(); err != nil {
 				log.Printf("Warning: X11 backend failed to start: %v", err)
 			}
@@ -309,7 +313,7 @@ func main() {
 					available = x11Backend != nil && x11Backend.IsAvailable()
 				}
 				if !available {
-					_ = wb.Write(quickshell.BuildState(false, false, "", quickshell.Menu{}, ""))
+					_ = wb.Write(quickshell.BuildState(false, false, "", quickshell.Menu{}, "", !*noInline))
 					continue
 				}
 
@@ -361,6 +365,7 @@ func main() {
 					preedit,
 					menu,
 					schemaName,
+					!*noInline,
 				))
 			case <-ctx.Done():
 				return
@@ -387,7 +392,7 @@ func main() {
 	}
 
 	// Mark the state as unavailable for the Quickshell widget.
-	_ = wb.Write(quickshell.BuildState(false, false, "", quickshell.Menu{}, ""))
+	_ = wb.Write(quickshell.BuildState(false, false, "", quickshell.Menu{}, "", !*noInline))
 
 	log.Println("Goodbye!")
 }

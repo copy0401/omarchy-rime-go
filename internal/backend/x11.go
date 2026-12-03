@@ -43,6 +43,7 @@ type X11Backend struct {
 	swallowed     swallowedKeys
 	schemaName    string
 	pendingCommit string
+	inlinePreedit bool
 }
 
 // The protocol callbacks are plain C functions, so the backend instance is
@@ -242,6 +243,10 @@ func (b *X11Backend) rememberSwallowed(sym uint32) {
 
 // applyContext sends the preedit and the committed text of the Rime
 // session to the focused client.
+//
+// When the inline preedit is disabled the client only ever receives committed
+// text.  The typed preedit is rendered on the bar widget instead, so the
+// client round-trip (and its latency) is skipped for every keystroke.
 func (b *X11Backend) applyContext(ctx *rime.Context) {
 	if ctx == nil {
 		return
@@ -258,11 +263,17 @@ func (b *X11Backend) applyContext(ctx *rime.Context) {
 		b.havePreedit = false
 		b.mu.Unlock()
 
-		if havePreedit {
+		if havePreedit && b.inlineEnabled() {
 			empty := C.CString("")
 			C.omarchy_x11_set_preedit(b.x11, empty, 0)
 			C.free(unsafe.Pointer(empty))
 		}
+		return
+	}
+
+	if !b.inlineEnabled() {
+		// The preedit lives on the bar widget; the client never sees it and
+		// there is nothing to keep in sync here.
 		return
 	}
 
@@ -288,6 +299,21 @@ func (b *X11Backend) applyContext(ctx *rime.Context) {
 	b.mu.Lock()
 	b.havePreedit = true
 	b.mu.Unlock()
+}
+
+// inlineEnabled reports whether the typed preedit is shown inline in the
+// focused client.
+func (b *X11Backend) inlineEnabled() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.inlinePreedit
+}
+
+// SetInline enables or disables the inline preedit in the focused client.
+func (b *X11Backend) SetInline(enabled bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.inlinePreedit = enabled
 }
 
 // characterOffset converts a byte offset in a UTF-8 string into the number

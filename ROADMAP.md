@@ -31,6 +31,8 @@
 - [x] 總頁數修正：以 candidate-list iterator 計算完整候選數，顯示 `‹目前頁/總頁數›`。
 - [x] 主控台重新部署跨行程同步到 daemon，方案清單立即更新。
 - [x] 列上字體與字體大小設定檔（`~/.config/omarchy-rime-go/bar.json`）。
+- [x] `--no-inline` 選項：preedit 不經 Wayland 內聯顯示（省掉 input-method 往返延遲），
+      改由列上小工具直接顯示組字；daemon 以 `inline:false` 通知列上。
 
 ## 目前優先處理
 
