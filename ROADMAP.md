@@ -42,6 +42,12 @@
 ## 目前優先處理
 
 ### P0：輸入正確性與穩定性
+- [x] **注音選字鍵 Shift+A**：`alternative_select_keys: ABCDEFGHIJ` 只匹配大寫
+      keysym。daemon 的 Wayland/X11 後端本來就原樣傳 'A'+Shift（正確），但主控台
+      `keymap.cpp` 把 Shift+A 降級成 'a'+Shift，注音下變成輸入 ㄇ。已對齊 daemon
+      行為（真引擎探針驗證：'A' 選中第一候選、'a'+Shift 輸入 ㄇ），刪除死代碼
+      `NormalizeKeysym` 並在 AGENTS.md 記錄約定。選中後需 Space／下一碼才上屏，
+      為 librime 設計（與 fcitx5-rime 相同）。
 - [ ] **修飾鍵卡住**：已加入 grab release 時的按鍵 release 與 modifiers 歸零；
       仍需使用者在真實桌面反覆測試 Ctrl+Space、按住 Ctrl 切換視窗、切換後快捷鍵。
 - [x] 被 Rime 消耗的多個按鍵，release 追蹤已是集合（`swallowedKeys` 為 map）。

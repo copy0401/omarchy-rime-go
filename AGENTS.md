@@ -147,6 +147,13 @@ omarchy-rime-go/
     系統快捷鍵到不了客戶端。`internal/rime` 的 `translateXMask()` 負責換位，
     `MaskRelease` 也是 librime 的 1<<30（不是 X 的 1<<31）。
 
+19. **keysym 原樣傳給 Rime，不可轉小寫**：xkb 對 Shift+a 回報大寫 keysym 'A'，兩個
+    後端原樣（'A'＋Shift mask）傳 `RimeProcessKey`。注音的
+    `alternative_select_keys: ABCDEFGHIJ` 只匹配大寫 keysym——Shift+a 選第一個候選；
+    若降級成 'a'+Shift 會輸入注音 ㄇ。拼音方案收到 'A' 會開 uppercase recognizer
+    （與實體鍵盤行為一致）。主控台 `src/keymap.cpp` 已對齊此行為；
+    早期把大寫轉小寫的 `NormalizeKeysym` 已刪除，勿再加回。
+
 ## 給 Agent 的工作規範
 
 0. **QML 修改先過語法檢查**：`./bin/build` 會先跑 `scripts/check-qml.sh`。QML 文件只能有一個根物件；不要把多個 `Component`／`Item` 放在 `ApplicationWindow` 後面。自訂元件應拆成獨立 `.qml` 檔並加入 `resources.qrc`。修改後必須實際啟動主控台，不能只看編譯成功。

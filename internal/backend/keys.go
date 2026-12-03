@@ -47,17 +47,11 @@ func IsModifierKeysym(sym uint32) bool {
 	return false
 }
 
-// NormalizeKeysym lower cases ASCII letters.
-//
-// Rime matches the lower case letter and looks at the Shift mask
-// separately, so "A" has to be reported as "a" plus Shift.  Passing the
-// upper case keysym would make Rime treat the input as raw Latin text.
-func NormalizeKeysym(sym uint32) uint32 {
-	if sym >= 'A' && sym <= 'Z' {
-		return sym + ('a' - 'A')
-	}
-	return sym
-}
+// NormalizeKeysym is deliberately gone: the backends must pass the keysym
+// exactly as xkb reports it.  Lowercasing a shifted letter to 'a'+Shift
+// breaks bopomofo's alternative_select_keys (A-J), which only matches the
+// uppercase keysym; with the raw keysym, pinyin opens its uppercase
+// pattern instead, the same as typing on a real keyboard.
 
 // IsToggleShortcut reports whether the key event is the shortcut that
 // switches between the Chinese and the ASCII mode.

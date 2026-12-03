@@ -63,16 +63,12 @@ Key fromQt(int qtKey, const QString &text, Qt::KeyboardModifiers modifiers) {
     if (first.isNull() || !first.isPrint())
         return key;
 
-    // Shift+A reaches librime as lowercase 'a' with Shift, which is how Rime
-    // matches pinyin and still sees the shifted state. Passing 'A' makes it
-    // treat the letters as raw Latin input.
-    if (first >= QLatin1Char('A') && first <= QLatin1Char('Z')) {
-        key.keysym = first.toLower().unicode();
-        key.mask |= ShiftMask;
-        key.valid = true;
-        return key;
-    }
-
+    // Pass the letter exactly as the keyboard produced it.  The Wayland and
+    // X11 backends hand librime the shifted keysym ('A') plus the Shift
+    // mask, and the console must behave the same: for bopomofo the
+    // uppercase keysym is what hits alternative_select_keys (Shift+A picks
+    // the first candidate), while lowercasing it to 'a'+Shift would type
+    // the bopomofo letter instead.
     key.keysym = first.unicode();
     key.valid = true;
     return key;

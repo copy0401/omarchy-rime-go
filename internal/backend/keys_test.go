@@ -25,23 +25,6 @@ func TestIsModifierKeysym(t *testing.T) {
 	}
 }
 
-func TestNormalizeKeysym(t *testing.T) {
-	cases := map[uint32]uint32{
-		'A':          'a',
-		'Z':          'z',
-		'a':          'a',
-		'1':          '1',
-		0x21:         0x21, // exclam
-		KeysymReturn: KeysymReturn,
-	}
-
-	for in, want := range cases {
-		if got := NormalizeKeysym(in); got != want {
-			t.Errorf("NormalizeKeysym(0x%x) = 0x%x, want 0x%x", in, got, want)
-		}
-	}
-}
-
 func TestIsToggleShortcut(t *testing.T) {
 	if !IsToggleShortcut(KeysymSpace, 1<<2) {
 		t.Error("Ctrl+Space should toggle the ASCII mode")
