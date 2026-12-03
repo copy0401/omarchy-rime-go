@@ -365,6 +365,10 @@ static void release_keyboard(omarchy_rime_im *self) {
     self->repeat_key = 0;
     self->repeat_armed = 0;
 
+    /* Invalidate the virtual keyboard modifier cache so that the next
+     * key forward will re-sync the modifiers from the new grab. */
+    self->vk_mods_valid = 0;
+
     zwp_input_method_keyboard_grab_v2_release(self->keyboard_grab);
     self->keyboard_grab = NULL;
 }

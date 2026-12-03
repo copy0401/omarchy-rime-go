@@ -91,6 +91,7 @@ void Backend::refresh() {
         m_pageSize = snapshot.pageSize;
         m_pageNo = snapshot.pageNo;
         m_isLastPage = snapshot.isLastPage;
+        m_totalCandidates = snapshot.totalCandidates;
 
         // Rime normally reports the loaded schema in its status; fall back to
         // the schema list if an older build leaves it empty.
@@ -107,7 +108,8 @@ void Backend::refresh() {
 
         m_statusJson = Quickshell::makeState(true, m_asciiMode, m_preedit, candidateTexts,
                                              candidateLabels, m_highlighted, m_pageSize,
-                                             m_pageNo, m_isLastPage, m_schemaName);
+                                             m_pageNo, m_isLastPage, m_totalCandidates,
+                                             m_schemaName);
         if (m_statusEnabled)
             publishStatus();
     } else {
@@ -120,9 +122,10 @@ void Backend::refresh() {
         m_pageSize = 0;
         m_pageNo = 0;
         m_isLastPage = false;
+        m_totalCandidates = 0;
         m_currentSchemaId.clear();
         m_schemaName.clear();
-        m_statusJson = Quickshell::makeState(false, false, {}, {}, {}, 0, 0, 0, false, {});
+        m_statusJson = Quickshell::makeState(false, false, {}, {}, {}, 0, 0, 0, false, 0, {});
     }
     emit stateChanged();
 }

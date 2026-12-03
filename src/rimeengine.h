@@ -31,6 +31,7 @@ public:
         int pageSize = 0;
         int pageNo = 0;
         bool isLastPage = false;
+        int totalCandidates = 0;
         bool composing = false;
         bool asciiMode = false;
         bool fullShape = false;

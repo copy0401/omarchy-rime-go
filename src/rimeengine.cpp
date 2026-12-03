@@ -140,6 +140,7 @@ RimeEngine::Snapshot RimeEngine::snapshot() const {
         result.pageSize = context.menu.page_size;
         result.pageNo = context.menu.page_no;
         result.isLastPage = context.menu.is_last_page;
+        result.totalCandidates = context.menu.num_candidates;
         for (int i = 0; i < context.menu.num_candidates; ++i) {
             const auto &candidate = context.menu.candidates[i];
             Candidate item;

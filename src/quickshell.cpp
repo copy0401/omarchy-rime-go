@@ -23,7 +23,7 @@ QString defaultPath() {
 QString makeState(bool ready, bool asciiMode, const QString &preedit,
                   const QStringList &candidates, const QStringList &selectLabels,
                   int highlighted, int pageSize, int pageNo, bool isLastPage,
-                  const QString &schemaName) {
+                  int totalCandidates, const QString &schemaName) {
     QJsonObject state;
     QString text;
     if (!ready)
@@ -77,6 +77,11 @@ QString makeState(bool ready, bool asciiMode, const QString &preedit,
             state.insert(QStringLiteral("pageSize"), pageSize);
             state.insert(QStringLiteral("page"), pageNo + 1);
             state.insert(QStringLiteral("lastPage"), isLastPage);
+            // Total pages from total candidates and page size.
+            if (totalCandidates > 0) {
+                int totalPages = (totalCandidates + pageSize - 1) / pageSize;
+                state.insert(QStringLiteral("totalPages"), totalPages);
+            }
         }
     }
     if (!schemaName.isEmpty())
