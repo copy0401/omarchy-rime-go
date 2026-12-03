@@ -21,7 +21,7 @@
 - **真實的 Rime 引擎**：內嵌 `librime`，不是模擬輸入。組字、候選、選字、上屏、換頁、ASCII 模式都是引擎實際行為。
 - **方案切換與部署**：列出 `rime-data` 中可用的方案，記住上次選擇；可重建使用者詞典。
 - **跟隨 Omarchy**：深／淺色模式、強調色、圓角、語言（`zh-TW` / `zh-CN` / `en`）即時跟隨，無需重啟。
-- **Quickshell 整合**：以 JSON 發布 `text`、`alt`、`tooltip`、`class`（`idle` / `composing` / `ascii` / `error`），並發送 `SIGRTMIN+8`。
+- **Quickshell 整合**：以 JSON 發布 `text`、`alt`、`tooltip`、`class`（`idle` / `composing` / `ascii` / `error`）與 `preedit`、`candidates`、`schema`；Quickshell 以 `FileView` 監看狀態檔。
 - **工作階段診斷**：顯示 Wayland / X11、桌面名稱、`fcitx5`、Quickshell 與 Rime 守護程式是否執行。
 - **鍵盤優先**：`Space` 上屏、`1–9` 選字、`←` `→` 換頁、`Esc` 清除、`F1` 說明、`Ctrl+Q` 離開。
 
@@ -43,6 +43,8 @@
 - XIM 伺服器名稱為 `omarchy-rime`，客戶端以 `XMODIFIERS=@im=omarchy-rime` 連線。
 - 同一時間只允許一個實例（`flock`），避免與 `librime` 爭用使用者詞典；
   若 `fcitx5` 還在執行，守護程式會等待 Wayland 席位，直到對方離開才自動接管。
+- 實作 fcitx 的 `org.fcitx.Fcitx.Controller1` D-Bus 介面，因此 Omarchy Quickshell
+  內建的鍵盤配置小工具會顯示目前方案，`Super + I` / `Super + Shift + I` 可直接切換方案。
 
 ```sh
 ./bin/build-go                       # go build -o build/omarchy-rime ./cmd/omarchy-rime
@@ -59,7 +61,8 @@ OMARCHY_RIME_DEBUG=1 ./build/omarchy-rime --foreground
 
 使用者安裝（`./bin/install`）之後，同樣的腳本會安裝為
 `~/.local/bin/omarchy-rime-takeover` 與 `~/.local/bin/omarchy-rime-restore-fcitx5`，
-腳本會自行找到 `~/.local/bin/omarchy-rime`。
+腳本會自行找到 `~/.local/bin/omarchy-rime`。接管時也會一併安裝 Quickshell 列上的
+Rime 小工具（`omarchy-rime-quickshell`，可單獨執行）。
 
 `takeover.sh` 寫入 `~/.config/environment.d/90-omarchy-rime.conf`：
 
@@ -111,20 +114,36 @@ Wayland 端不需要任何環境變數，重新登入後即可完全生效。
 
 ## Quickshell
 
-把 `configs/quickshell-rime.jsonc` 的模組加進 `~/.config/quickshell/config.jsonc`，
-再於 `~/.config/waybar/style.css` 為 `.composing`、`.ascii`、`.idle`、`.error` 加上樣式。
-狀態檔位於 `/dev/shm/omarchy-rime-go-bar.json`，即使 Quickshell 沒執行也會持續更新。
+Omarchy v4 的列由 Quickshell 繪製，沒有 Waybar 的 `custom` 模組協定，整合分成兩層：
 
-```jsonc
-"custom/rime": {
-  "exec": "cat /dev/shm/omarchy-rime-go-bar.json",
-  "signal": 8,
-  "return-type": "json",
-  "format": "{text}",
-  "tooltip": true,
-  "on-click": "omarchy-rime-go"
-}
+1. **內建鍵盤配置小工具**：Quickshell 透過 `org.fcitx.Fcitx5` /
+   `org.fcitx.Fcitx.Controller1` 讀取輸入法狀態。守護程式直接提供同一個 D-Bus 介面，
+   所以列上會顯示目前方案（例如「拼」、「倉」、「注」），`Super + I` 與
+   `Super + Shift + I` 也會切換 Rime 方案，不需要修改 Omarchy 的 shell。
+2. **Rime 組字小工具**：`configs/quickshell/org.omarchy.rime` 是標準的 Quickshell
+   bar-widget 外掛，以 `FileView` 監看 `/dev/shm/omarchy-rime-go-bar.json`，
+   組字時顯示「中 ni hao  你好」，提示列出候選字，點擊開啟主控台。
+
+安裝到使用者的 shell：
+
+```sh
+omarchy-rime-quickshell     # 使用者安裝後的指令
+# 或
+./scripts/install-quickshell-widget.sh
 ```
+
+小工具會複製到 `~/.config/omarchy/plugins/org.omarchy.rime` 並自動
+`omarchy plugin enable org.omarchy.rime`。狀態檔即使 Quickshell 沒執行也會持續更新。
+
+狀態檔欄位：
+
+| 欄位 | 說明 |
+| --- | --- |
+| `text` / `alt` / `tooltip` / `class` | 與舊 Waybar 契約相同，`class` 為 `idle` / `composing` / `ascii` / `error` |
+| `preedit` | 目前組字字串 |
+| `candidates` | 候選字（最多全部，小工具只顯示前 9 個） |
+| `schema` | 目前方案名稱 |
+| `ascii` | ASCII 模式時為 `true` |
 
 ## Rime 資料
 
@@ -143,7 +162,8 @@ omarchy-rime-go/
 │   ├── rime/                  # librime cgo 封裝
 │   ├── backend/               # Wayland input-method-v2 與 X11 XIM 後端
 │   ├── lock/                  # 單一實例鎖（flock）
-│   └── quickshell/                # Quickshell JSON 狀態
+│   ├── fcitx/                 # fcitx D-Bus controller（Quickshell 方案指示器）
+│   └── quickshell/            # Quickshell JSON 狀態
 ├── src/
 │   ├── backend.{h,cpp}       # 狀態、按鍵流程、設定、Quickshell、部署
 │   ├── rimeengine.{h,cpp}    # librime 封裝（session / key / commit）
@@ -157,8 +177,8 @@ omarchy-rime-go/
 │   └── i18n/{en,zh-TW,zh-CN}.json
 ├── tests/                    # Qt Test
 ├── pkgbuild/                 # PKGBUILD、.desktop、icon、systemd unit
-├── scripts/                  # takeover.sh / restore-fcitx5.sh
-├── configs/quickshell-rime.jsonc
+├── scripts/                  # takeover / restore / Quickshell 小工具安裝
+├── configs/quickshell/org.omarchy.rime  # Quickshell bar widget
 ├── bin/{build,test,build-go,test-go,install}
 └── docs/
 ```

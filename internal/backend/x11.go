@@ -18,7 +18,6 @@ import (
 	"unsafe"
 
 	"github.com/omarchy/omarchy-rime-go/internal/rime"
-	"github.com/omarchy/omarchy-rime-go/internal/waybar"
 )
 
 // X11ServerName is the name of the XIM server.  It has to match the
@@ -32,7 +31,6 @@ const X11ServerName = "omarchy-rime"
 // other key is sent back to the client so that it behaves normally.
 type X11Backend struct {
 	engine *rime.Engine
-	waybar *waybar.Writer
 	x11    *C.omarchy_rime_x11
 
 	stop     chan struct{}
@@ -68,7 +66,7 @@ func getX11Backend() *X11Backend {
 }
 
 // NewX11Backend connects to the X server and registers the XIM server.
-func NewX11Backend(engine *rime.Engine, wb *waybar.Writer) (*X11Backend, error) {
+func NewX11Backend(engine *rime.Engine) (*X11Backend, error) {
 	if os.Getenv("DISPLAY") == "" {
 		return nil, errors.New("no X11 display available")
 	}
@@ -83,7 +81,6 @@ func NewX11Backend(engine *rime.Engine, wb *waybar.Writer) (*X11Backend, error) 
 
 	b := &X11Backend{
 		engine:  engine,
-		waybar:  wb,
 		x11:     x11,
 		stop:    make(chan struct{}),
 		stopped: make(chan struct{}),

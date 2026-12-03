@@ -617,7 +617,7 @@ ApplicationWindow {
                         }
                     }
 
-                    // ===== Waybar + Session (side by side) =====
+                    // ===== Quickshell + Session (side by side) =====
                     RowLayout {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 230
@@ -627,8 +627,8 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             Layout.preferredWidth: 500
-                            heading: qsTr("Waybar")
-                            note: backend.waybarEnabled ? qsTr("Live") : ""
+                            heading: qsTr("Quickshell")
+                            note: backend.statusEnabled ? qsTr("Live") : ""
 
                             RowLayout {
                                 Layout.fillWidth: true
@@ -654,16 +654,16 @@ ApplicationWindow {
                                         }
 
                                         Switch {
-                                            checked: backend.waybarEnabled
+                                            checked: backend.statusEnabled
                                             focusPolicy: Qt.NoFocus
                                             Layout.alignment: Qt.AlignVCenter
-                                            onToggled: backend.setWaybarEnabled(checked)
+                                            onToggled: backend.setStatusEnabled(checked)
                                         }
                                     }
 
                                     Text {
                                         Layout.fillWidth: true
-                                        text: backend.waybarPath
+                                        text: backend.statusPath
                                         color: theme.muted
                                         font.family: "monospace"
                                         font.pixelSize: 10
@@ -681,7 +681,7 @@ ApplicationWindow {
                                             flat: true
                                             focusPolicy: Qt.NoFocus
                                             font.pixelSize: 11
-                                            onClicked: backend.copyWaybar()
+                                            onClicked: backend.copyStatus()
                                         }
                                     }
                                 }
@@ -709,7 +709,7 @@ ApplicationWindow {
                                             id: jsonText
 
                                             width: jsonFlick.width
-                                            text: backend.waybarJson
+                                            text: backend.statusJson
                                             color: theme.foreground
                                             font.family: "monospace"
                                             font.pixelSize: 10
@@ -799,7 +799,7 @@ ApplicationWindow {
 
                                 Text {
                                     Layout.alignment: Qt.AlignVCenter
-                                    text: "Waybar"
+                                    text: "Quickshell"
                                     color: theme.muted
                                     font.pixelSize: 11
                                 }
@@ -808,7 +808,7 @@ ApplicationWindow {
 
                                 Text {
                                     Layout.alignment: Qt.AlignVCenter
-                                    text: backend.waybarRunning ? qsTr("Running") : qsTr("Not running")
+                                    text: backend.quickshellRunning ? qsTr("Running") : qsTr("Not running")
                                     color: theme.foreground
                                     font.pixelSize: 12
                                 }
@@ -961,7 +961,7 @@ ApplicationWindow {
                     Text {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
-                        text: qsTr("This window runs an embedded librime engine, so the composition, candidates, and commits above are real. Global Wayland and X11 input is still handled by fcitx5 until the omarchy-rime daemon takes over; the Waybar panel shows the state format that daemon will publish.")
+                        text: qsTr("This window runs an embedded librime engine, so the composition, candidates, and commits above are real. Global Wayland and X11 input is still handled by fcitx5 until the omarchy-rime daemon takes over; the Quickshell panel shows the state format that daemon will publish.")
                         color: theme.muted
                         font.pixelSize: 12
                         lineHeight: 1.3

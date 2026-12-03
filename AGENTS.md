@@ -29,7 +29,9 @@
   - `--version` 顯示版本
   - `--shared-dir` Rime 共用資料目錄（預設 `/usr/share/rime-data`）
   - `--user-dir` Rime 使用者資料目錄（預設 `~/.local/share/omarchy-rime/rime`）
-  - `--waybar-path` Quickshell 狀態檔路徑（預設 `/dev/shm/omarchy-rime-go-bar.json`）
+  - `--state-path` Quickshell 狀態檔路徑（預設 `/dev/shm/omarchy-rime-go-bar.json`）；
+    `--waybar-path` 仍可接受但已棄用
+  - `--dbus` / `--dbus-name` 是否發布 fcitx D-Bus controller（預設開，名稱 `org.fcitx.Fcitx5`）
   - `--wayland` / `--x11` 啟用或停用個別後端
   - `--foreground` 前景執行（預設為守護程式模式）
 - 診斷：`OMARCHY_RIME_DEBUG=1` 會印出按鍵、組字與 XIM 訊息
@@ -52,11 +54,12 @@ omarchy-rime-go/
 │   │   ├── x11_c.{c,h}        # XIM 伺服器（xcb-imdkit、xkbcommon-x11）
 │   │   └── protocol/          # Wayland 協定 XML 與產生器
 │   ├── lock/                  # 單一實例鎖（flock）
-│   └── quickshell/                # Quickshell JSON 狀態
+│   ├── fcitx/                 # fcitx D-Bus controller（Quickshell 方案指示器）
+│   └── quickshell/            # Quickshell JSON 狀態
 │       └── state.go
 ├── src/                       # Qt 主控台原始碼
 ├── tests/                     # Qt 單元測試
-└── configs/quickshell-rime.jsonc  # Quickshell 設定範例
+└── configs/quickshell/org.omarchy.rime  # Quickshell bar widget
 ```
 
 ## Wayland / X11 後端的重要約定
@@ -87,6 +90,14 @@ omarchy-rime-go/
    GTK3 會自行在 X11 選 XIM、在 Wayland 選 text-input-v3。
 9. **Qt6 在 X11 上不使用 XIM**：Qt6 的 X11 平台插件不會把按鍵送給 XIM 伺服器，
    與 fcitx5 的行為相同（實測 `QT_IM_MODULE=xim` 時按鍵仍直接進入欄位）。
+10. **Quickshell 透過 fcitx D-Bus 讀狀態**：Omarchy v4 的列沒有 Waybar custom module，
+    `Commons/InputMethodState.qml` 會連到 `org.fcitx.Fcitx5` 的
+    `org.fcitx.Fcitx.Controller1`，`Super + I` 也走同一個介面。`internal/fcitx` 必須維持
+    `CurrentInputMethodInfo` 的回傳順序（索引 4 是標籤、5 是語言），並以**多個回傳值**
+    而非單一 struct 回傳，否則 godbus 會多包一層 struct，`indicator.py` 會取不到欄位。
+    `InputMethodGroupInfo` 要用 `[]GroupMethod` 才會是 `a(ss)`。
+    fcitx5 仍在執行時 `RequestName` 會失敗（`ErrNameTaken`），守護程式只記錄警告，
+    不影響輸入；接管腳本會先停掉 fcitx5。
 
 ## 給 Agent 的工作規範
 
@@ -114,4 +125,7 @@ omarchy-rime-go/
 - [x] 只有 `XMODIFIERS` 時 GTK3（X11）會自動選用 XIM，GTK3（Wayland）會自動選用 text-input-v3
 - [x] 第二個守護程式實例會因為單一實例鎖而結束，不會與 librime 搶使用者詞典
 - [x] 週期性同步使用者資料後仍可正常輸入（librime 同步會摧毀 session）
-- [ ] Quickshell 模組在取代 `fcitx5` 後仍顯示正確狀態（需重新登入讓環境變數生效）
+- [x] `org.fcitx.Fcitx5` D-Bus controller 可被 `indicator.py` 讀取（methods / current / label）
+- [x] `omarchy-input-method cycle`（Super + I）可切換 Rime 方案，狀態檔同步更新
+- [x] Quickshell bar widget 在組字時顯示「中 ni hao  你好」與候選字提示
+- [ ] 登出／重新登入後確認 X11 環境變數與列上狀態（environment.d 只對新 session 生效）

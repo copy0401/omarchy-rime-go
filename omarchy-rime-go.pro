@@ -12,7 +12,7 @@ HEADERS += \
     src/textbuffer.h \
     src/theme.h \
     src/translator.h \
-    src/waybar.h
+    src/quickshell.h
 
 SOURCES += \
     src/backend.cpp \
@@ -23,7 +23,7 @@ SOURCES += \
     src/textbuffer.cpp \
     src/theme.cpp \
     src/translator.cpp \
-    src/waybar.cpp
+    src/quickshell.cpp
 
 RESOURCES += src/resources.qrc
 

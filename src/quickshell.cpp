@@ -1,21 +1,17 @@
-#include "waybar.h"
+#include "quickshell.h"
 
 #include <QCoreApplication>
-#include <QDir>
-#include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
 
-#include <csignal>
-#include <unistd.h>
-
-namespace Waybar {
+namespace Quickshell {
 
 namespace {
 
 QString translated(const char *text) {
-    return QCoreApplication::translate("Waybar", text);
+    return QCoreApplication::translate("Quickshell", text);
 }
 
 }
@@ -54,6 +50,21 @@ QString makeState(bool ready, bool asciiMode, const QString &preedit,
                      : asciiMode ? QStringLiteral("ascii")
                      : preedit.isEmpty() ? QStringLiteral("idle")
                      : QStringLiteral("composing"));
+
+    // The widget draws the composition itself instead of parsing the tooltip.
+    if (!preedit.isEmpty())
+        state.insert(QStringLiteral("preedit"), preedit);
+    if (!candidates.isEmpty()) {
+        QJsonArray list;
+        for (const auto &candidate : candidates)
+            list.append(candidate);
+        state.insert(QStringLiteral("candidates"), list);
+    }
+    if (!schemaName.isEmpty())
+        state.insert(QStringLiteral("schema"), schemaName);
+    if (asciiMode)
+        state.insert(QStringLiteral("ascii"), true);
+
     return QString::fromUtf8(QJsonDocument(state).toJson(QJsonDocument::Indented));
 }
 
@@ -71,26 +82,6 @@ bool write(const QString &path, const QString &json, QString *error) {
         return false;
     }
     return true;
-}
-
-// Waybar's custom modules listen for a real-time signal and re-read the file;
-// send it only when the bar is actually running.
-bool notifyWaybar() {
-    const QDir proc("/proc");
-    const auto entries = proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
-    for (const auto &entry : entries) {
-        bool numeric = false;
-        entry.toLongLong(&numeric);
-        if (!numeric)
-            continue;
-        QFile comm(proc.filePath(entry + "/comm"));
-        if (comm.open(QIODevice::ReadOnly)
-            && QString::fromUtf8(comm.readAll()).trimmed() == QLatin1String("waybar")) {
-            ::kill(static_cast<pid_t>(entry.toLongLong()), SIGRTMIN + 8);
-            return true;
-        }
-    }
-    return false;
 }
 
 }

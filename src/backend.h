@@ -8,10 +8,10 @@
 #include "rimeengine.h"
 #include "sessioninfo.h"
 #include "textbuffer.h"
-#include "waybar.h"
+#include "quickshell.h"
 
 // The window's one job: drive a live Rime session, expose its composition and
-// menu to QML, and publish the same state in the shape Waybar will consume.
+// menu to QML, and publish the same state for the Quickshell bar widget.
 class Backend : public QObject {
     Q_OBJECT
 
@@ -33,10 +33,10 @@ class Backend : public QObject {
     Q_PROPERTY(QString committedText READ committedText NOTIFY stateChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY stateChanged)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY stateChanged)
-    Q_PROPERTY(bool waybarEnabled READ waybarEnabled NOTIFY stateChanged)
-    Q_PROPERTY(QString waybarJson READ waybarJson NOTIFY stateChanged)
-    Q_PROPERTY(QString waybarPath READ waybarPath NOTIFY stateChanged)
-    Q_PROPERTY(bool waybarRunning READ waybarRunning NOTIFY stateChanged)
+    Q_PROPERTY(bool statusEnabled READ statusEnabled NOTIFY stateChanged)
+    Q_PROPERTY(QString statusJson READ statusJson NOTIFY stateChanged)
+    Q_PROPERTY(QString statusPath READ statusPath NOTIFY stateChanged)
+    Q_PROPERTY(bool quickshellRunning READ quickshellRunning NOTIFY stateChanged)
     Q_PROPERTY(QString sessionLabel READ sessionLabel NOTIFY stateChanged)
     Q_PROPERTY(QString sessionBackend READ sessionBackend NOTIFY stateChanged)
     Q_PROPERTY(QString desktopName READ desktopName NOTIFY stateChanged)
@@ -66,10 +66,10 @@ public:
     QString committedText() const { return m_text.text(); }
     bool canUndo() const { return m_text.canUndo(); }
     bool canRedo() const { return m_text.canRedo(); }
-    bool waybarEnabled() const { return m_waybarEnabled; }
-    QString waybarJson() const { return m_waybarJson; }
-    QString waybarPath() const { return Waybar::defaultPath(); }
-    bool waybarRunning() const { return m_waybarRunning; }
+    bool statusEnabled() const { return m_statusEnabled; }
+    QString statusJson() const { return m_statusJson; }
+    QString statusPath() const { return Quickshell::defaultPath(); }
+    bool quickshellRunning() const { return m_quickshellRunning; }
     QString sessionLabel() const { return m_session.label(); }
     QString sessionBackend() const { return m_session.backend; }
     QString desktopName() const { return m_session.desktop; }
@@ -83,8 +83,8 @@ public:
     Q_INVOKABLE void nextPage();
     Q_INVOKABLE void setAsciiMode(bool ascii);
     Q_INVOKABLE void selectSchema(const QString &id);
-    Q_INVOKABLE void setWaybarEnabled(bool enabled);
-    Q_INVOKABLE void copyWaybar();
+    Q_INVOKABLE void setStatusEnabled(bool enabled);
+    Q_INVOKABLE void copyStatus();
     Q_INVOKABLE void copyText();
     Q_INVOKABLE void openUserDataDir();
     Q_INVOKABLE void clearText();
@@ -100,7 +100,7 @@ signals:
 private:
     void refresh();
     void drainCommits();
-    void publishWaybar();
+    void publishStatus();
     void refreshSessionState();
 
     RimeEngine m_engine;
@@ -116,14 +116,13 @@ private:
     bool m_simplified = false;
     QString m_currentSchemaId;
     QString m_schemaName;
-    bool m_waybarEnabled = false;
-    QString m_waybarJson;
-    bool m_waybarRunning = false;
+    bool m_statusEnabled = false;
+    QString m_statusJson;
+    bool m_quickshellRunning = false;
     SessionInfo m_session;
     bool m_fcitxRunning = false;
     bool m_daemonRunning = false;
     bool m_deploying = false;
     QFutureWatcher<void> m_deployWatcher;
-    QTimer m_waybarNotify;
     QTimer m_sessionTimer;
 };

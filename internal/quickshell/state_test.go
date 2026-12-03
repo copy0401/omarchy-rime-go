@@ -1,6 +1,12 @@
-package waybar
+package quickshell
 
-import "testing"
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
 
 func TestBuildStateNotReady(t *testing.T) {
 	state := BuildState(false, false, "", nil, "")
@@ -84,5 +90,83 @@ func TestJoinCandidates(t *testing.T) {
 	got = joinCandidates(many)
 	if got != "1  2  3  4  5  6  7  8  9" {
 		t.Errorf("joinCandidates = %q", got)
+	}
+}
+
+func TestWriteProducesValidJSON(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	w := NewWriter(path)
+
+	if w.Path() != path {
+		t.Errorf("Path() = %q, want %q", w.Path(), path)
+	}
+
+	state := BuildState(true, false, "ni", []string{"你好"}, "luna_pinyin")
+	if err := w.Write(state); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+
+	var parsed State
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		t.Fatalf("the file is not valid JSON: %v", err)
+	}
+	if parsed.Text != state.Text || parsed.Class != state.Class {
+		t.Errorf("parsed state = %+v, want %+v", parsed, state)
+	}
+
+	// The temporary file must not be left behind.
+	if _, err := os.Stat(path + ".tmp"); !os.IsNotExist(err) {
+		t.Error("the temporary file was not removed")
+	}
+}
+
+func TestBuildStateCarriesCompositionFields(t *testing.T) {
+	state := BuildState(true, false, "ni", []string{"你好", "妳好"}, "luna_pinyin")
+
+	if state.Preedit != "ni" {
+		t.Errorf("Preedit = %q, want ni", state.Preedit)
+	}
+	if len(state.Candidates) != 2 || state.Candidates[0] != "你好" {
+		t.Errorf("Candidates = %v", state.Candidates)
+	}
+	if state.Schema != "luna_pinyin" {
+		t.Errorf("Schema = %q", state.Schema)
+	}
+	if state.ASCII {
+		t.Error("ASCII = true while composing")
+	}
+}
+
+func TestWriteSkipsUnchangedState(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	w := NewWriter(path)
+	state := BuildState(true, false, "ni", []string{"你好"}, "luna_pinyin")
+
+	if err := w.Write(state); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+
+	stamp := time.Unix(1000, 0)
+	if err := os.Chtimes(path, stamp, stamp); err != nil {
+		t.Fatalf("Chtimes: %v", err)
+	}
+
+	// The poll runs ten times a second; an identical document must not touch
+	// the file and wake the Quickshell FileView.
+	if err := w.Write(state); err != nil {
+		t.Fatalf("second Write: %v", err)
+	}
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("Stat: %v", err)
+	}
+	if !info.ModTime().Equal(stamp) {
+		t.Errorf("the unchanged state rewrote the file (mtime %v)", info.ModTime())
 	}
 }

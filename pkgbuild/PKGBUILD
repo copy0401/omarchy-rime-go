@@ -1,5 +1,5 @@
 pkgname=omarchy-rime-go
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
 pkgdesc='Rime input method for the Omarchy desktop, built on librime'
 arch=('x86_64' 'aarch64')
@@ -26,4 +26,7 @@ package() {
   install -Dm644 "$startdir/omarchy-rime.service" "$pkgdir/usr/lib/systemd/user/omarchy-rime.service"
   install -Dm755 "$startdir/../scripts/takeover.sh" "$pkgdir/usr/bin/omarchy-rime-takeover"
   install -Dm755 "$startdir/../scripts/restore-fcitx5.sh" "$pkgdir/usr/bin/omarchy-rime-restore-fcitx5"
+  install -Dm755 "$startdir/../scripts/install-quickshell-widget.sh" "$pkgdir/usr/bin/omarchy-rime-quickshell"
+  install -d "$pkgdir/usr/share/omarchy-rime-go/quickshell"
+  cp -r configs/quickshell/org.omarchy.rime "$pkgdir/usr/share/omarchy-rime-go/quickshell/"
 }

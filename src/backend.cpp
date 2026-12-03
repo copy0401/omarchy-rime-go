@@ -14,7 +14,7 @@
 Backend::Backend(QObject *parent) : QObject(parent) {
     m_session = SessionInfoDetector::detect();
     m_fcitxRunning = SessionInfoDetector::processRunning("fcitx5");
-    m_waybarRunning = SessionInfoDetector::processRunning("waybar");
+    m_quickshellRunning = SessionInfoDetector::processRunning("quickshell");
     m_daemonRunning = SessionInfoDetector::processRunning("omarchy-rime");
 
     connect(&m_text, &TextBuffer::changed, this, &Backend::stateChanged);
@@ -27,7 +27,7 @@ Backend::Backend(QObject *parent) : QObject(parent) {
         const QString schema = settings.value("schema").toString();
         if (!schema.isEmpty())
             m_engine.selectSchema(schema);
-        m_waybarEnabled = settings.value("waybar", false).toBool();
+        m_statusEnabled = settings.value("publishStatus", settings.value("waybar", false)).toBool();
     }
 
     connect(&m_deployWatcher, &QFutureWatcher<void>::finished, this, [this] {
@@ -40,12 +40,6 @@ Backend::Backend(QObject *parent) : QObject(parent) {
         }
         refresh();
     });
-
-    // Waybar is cheap to update, but not on every keystroke; coalesce the
-    // signal while still writing the state file as it changes.
-    m_waybarNotify.setSingleShot(true);
-    m_waybarNotify.setInterval(120);
-    connect(&m_waybarNotify, &QTimer::timeout, this, [] { Waybar::notifyWaybar(); });
 
     m_sessionTimer.setInterval(5000);
     connect(&m_sessionTimer, &QTimer::timeout, this, &Backend::refreshSession);
@@ -97,9 +91,9 @@ void Backend::refresh() {
             }
         }
 
-        m_waybarJson = Waybar::makeState(true, m_asciiMode, m_preedit, candidateTexts, m_schemaName);
-        if (m_waybarEnabled)
-            publishWaybar();
+        m_statusJson = Quickshell::makeState(true, m_asciiMode, m_preedit, candidateTexts, m_schemaName);
+        if (m_statusEnabled)
+            publishStatus();
     } else {
         m_preedit.clear();
         m_caretPos = 0;
@@ -109,7 +103,7 @@ void Backend::refresh() {
         m_highlighted = 0;
         m_currentSchemaId.clear();
         m_schemaName.clear();
-        m_waybarJson = Waybar::makeState(false, false, {}, {}, {});
+        m_statusJson = Quickshell::makeState(false, false, {}, {}, {});
     }
     emit stateChanged();
 }
@@ -201,29 +195,25 @@ void Backend::selectSchema(const QString &id) {
     refresh();
 }
 
-void Backend::setWaybarEnabled(bool enabled) {
-    if (enabled == m_waybarEnabled)
+void Backend::setStatusEnabled(bool enabled) {
+    if (enabled == m_statusEnabled)
         return;
-    m_waybarEnabled = enabled;
-    QSettings().setValue("waybar", enabled);
+    m_statusEnabled = enabled;
+    QSettings().setValue("publishStatus", enabled);
     if (enabled) {
-        publishWaybar();
+        publishStatus();
     } else {
-        QFile::remove(Waybar::defaultPath());
-        if (m_waybarRunning)
-            Waybar::notifyWaybar();
+        QFile::remove(Quickshell::defaultPath());
     }
     emit stateChanged();
 }
 
-void Backend::publishWaybar() {
-    Waybar::write(Waybar::defaultPath(), m_waybarJson);
-    if (m_waybarRunning)
-        m_waybarNotify.start();
+void Backend::publishStatus() {
+    Quickshell::write(Quickshell::defaultPath(), m_statusJson);
 }
 
-void Backend::copyWaybar() {
-    QGuiApplication::clipboard()->setText(m_waybarJson);
+void Backend::copyStatus() {
+    QGuiApplication::clipboard()->setText(m_statusJson);
     emit copied();
 }
 
@@ -259,14 +249,14 @@ void Backend::redeploy() {
 void Backend::refreshSession() {
     const SessionInfo session = SessionInfoDetector::detect();
     const bool fcitx = SessionInfoDetector::processRunning("fcitx5");
-    const bool waybar = SessionInfoDetector::processRunning("waybar");
+    const bool quickshell = SessionInfoDetector::processRunning("quickshell");
     const bool daemon = SessionInfoDetector::processRunning("omarchy-rime");
 
     const bool changed = session.label() != m_session.label() || fcitx != m_fcitxRunning
-                      || waybar != m_waybarRunning || daemon != m_daemonRunning;
+                      || quickshell != m_quickshellRunning || daemon != m_daemonRunning;
     m_session = session;
     m_fcitxRunning = fcitx;
-    m_waybarRunning = waybar;
+    m_quickshellRunning = quickshell;
     m_daemonRunning = daemon;
     if (changed)
         emit stateChanged();

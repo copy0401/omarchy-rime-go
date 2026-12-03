@@ -14,13 +14,14 @@ import (
 	"time"
 
 	"github.com/omarchy/omarchy-rime-go/internal/backend"
+	"github.com/omarchy/omarchy-rime-go/internal/fcitx"
 	"github.com/omarchy/omarchy-rime-go/internal/lock"
+	"github.com/omarchy/omarchy-rime-go/internal/quickshell"
 	"github.com/omarchy/omarchy-rime-go/internal/rime"
-	"github.com/omarchy/omarchy-rime-go/internal/waybar"
 )
 
 const (
-	version = "0.1.0"
+	version = "0.3.0"
 	appName = "omarchy-rime"
 )
 
@@ -30,13 +31,24 @@ func main() {
 		showVersion   = flag.Bool("version", false, "Show version and exit")
 		sharedDir     = flag.String("shared-dir", "/usr/share/rime-data", "Rime shared data directory")
 		userDir       = flag.String("user-dir", "", "Rime user data directory (default: ~/.local/share/omarchy-rime/rime)")
-		waybarPath    = flag.String("waybar-path", "/dev/shm/omarchy-rime-go-bar.json", "Waybar state file path")
+		statePath     = flag.String("state-path", quickshell.DefaultPath(), "Quickshell state file path")
+		legacyPath    = flag.String("waybar-path", "", "Deprecated alias for --state-path")
 		lockPath      = flag.String("lock-path", lock.DefaultPath(), "Single instance lock file")
 		enableWayland = flag.Bool("wayland", true, "Enable Wayland backend")
 		enableX11     = flag.Bool("x11", true, "Enable X11 backend")
+		enableDBus    = flag.Bool("dbus", true, "Expose the fcitx controller interface for Quickshell")
+		dbusName      = flag.String("dbus-name", fcitx.BusName, "D-Bus name for the fcitx controller")
 		foreground    = flag.Bool("foreground", false, "Run in foreground (don't daemonize)")
 	)
 	flag.Parse()
+
+	// Keep the old spelling working for units written before the Waybar to
+	// Quickshell rename.
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "waybar-path" && *legacyPath != "" {
+			*statePath = *legacyPath
+		}
+	})
 
 	if *showVersion {
 		fmt.Printf("%s version %s\n", appName, version)
@@ -76,7 +88,7 @@ func main() {
 	log.Printf("Starting %s v%s", appName, version)
 	log.Printf("Shared dir: %s", *sharedDir)
 	log.Printf("User dir: %s", *userDir)
-	log.Printf("Waybar path: %s", *waybarPath)
+	log.Printf("Quickshell state path: %s", *statePath)
 	log.Printf("Wayland: %v, X11: %v", *enableWayland, *enableX11)
 
 	// Initialize Rime engine
@@ -94,15 +106,15 @@ func main() {
 		log.Fatalf("Failed to create Rime session: %v", err)
 	}
 
-	// Initialize Waybar writer
-	wb := waybar.NewWriter(*waybarPath)
+	// Initialize the Quickshell state writer
+	wb := quickshell.NewWriter(*statePath)
 
 	// Initialize backends
 	var wlBackend *backend.WaylandBackend
 	var x11Backend *backend.X11Backend
 
 	if *enableWayland {
-		wlBackend, err = backend.NewWaylandBackend(engine, wb)
+		wlBackend, err = backend.NewWaylandBackend(engine)
 		if err != nil {
 			log.Printf("Warning: Wayland backend failed to initialize: %v", err)
 		} else {
@@ -114,7 +126,7 @@ func main() {
 	}
 
 	if *enableX11 {
-		x11Backend, err = backend.NewX11Backend(engine, wb)
+		x11Backend, err = backend.NewX11Backend(engine)
 		if err != nil {
 			log.Printf("Warning: X11 backend failed to initialize: %v", err)
 		} else {
@@ -153,6 +165,23 @@ func main() {
 		}()
 	}()
 
+	// Take over the fcitx controller name so that Omarchy's Quickshell bar
+	// shows the active schema and Super + I cycles the schemas.  fcitx5 may
+	// still own the name if the takeover script has not run; the input
+	// method itself keeps working, only the bar indicator stays with fcitx5.
+	if *enableDBus {
+		controller := fcitx.NewController(fcitx.RimeBackend{Engine: engine})
+		if err := controller.Serve(ctx, *dbusName); err != nil {
+			if errors.Is(err, fcitx.ErrNameTaken) {
+				log.Printf("D-Bus name %s is owned by another input method; the Quickshell indicator keeps using it", *dbusName)
+			} else {
+				log.Printf("Warning: fcitx D-Bus controller unavailable: %v", err)
+			}
+		} else {
+			log.Printf("fcitx D-Bus controller published as %s", *dbusName)
+		}
+	}
+
 	// Periodic sync of user data
 	go func() {
 		ticker := time.NewTicker(30 * time.Second)
@@ -169,7 +198,7 @@ func main() {
 		}
 	}()
 
-	// Periodic Waybar state update
+	// Periodic Quickshell state update
 	go func() {
 		ticker := time.NewTicker(100 * time.Millisecond)
 		defer ticker.Stop()
@@ -207,7 +236,7 @@ func main() {
 					x11Backend.SetSchemaName(schemaName)
 				}
 
-				_ = wb.WriteAndNotify(waybar.BuildState(
+				_ = wb.Write(quickshell.BuildState(
 					true,
 					asciiMode,
 					preedit,
@@ -238,8 +267,8 @@ func main() {
 		log.Printf("Warning: Final sync failed: %v", err)
 	}
 
-	// Clear Waybar state
-	_ = wb.WriteAndNotify(waybar.BuildState(false, false, "", nil, ""))
+	// Mark the state as unavailable for the Quickshell widget.
+	_ = wb.Write(quickshell.BuildState(false, false, "", nil, ""))
 
 	log.Println("Goodbye!")
 }

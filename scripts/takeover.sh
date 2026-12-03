@@ -68,6 +68,18 @@ QT_IM_MODULE=
 SDL_IM_MODULE=
 EOF
 
+# Omarchy's shell reads the input method state from the fcitx D-Bus name,
+# which the daemon now owns.  The optional bar widget adds the composition
+# and the first candidate next to it.
+if command -v omarchy-shell >/dev/null 2>&1; then
+  echo "==> Installing the Quickshell bar widget"
+  if [[ -x "$(dirname "$BIN")/omarchy-rime-quickshell" ]]; then
+    "$(dirname "$BIN")/omarchy-rime-quickshell" || true
+  elif [[ -x "$(dirname "${BASH_SOURCE[0]}")/install-quickshell-widget.sh" ]]; then
+    "$(dirname "${BASH_SOURCE[0]}")/install-quickshell-widget.sh" || true
+  fi
+fi
+
 echo
 echo "omarchy-rime is now the input method."
 echo "Log out and back in so that the X11 variables reach your applications."

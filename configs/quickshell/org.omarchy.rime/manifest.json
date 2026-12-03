@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "org.omarchy.rime",
+  "name": "Rime input",
+  "version": "1.0.0",
+  "author": "omarchy-rime-go",
+  "description": "Composition and candidates of the omarchy-rime input method",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Rime input",
+    "description": "Shows the Rime composition and the first candidate while typing",
+    "category": "Input",
+    "allowMultiple": false
+  }
+}

@@ -17,7 +17,6 @@ import (
 	"unsafe"
 
 	"github.com/omarchy/omarchy-rime-go/internal/rime"
-	"github.com/omarchy/omarchy-rime-go/internal/waybar"
 )
 
 // WaylandBackend implements the Wayland input-method-v2 protocol.
@@ -28,7 +27,6 @@ import (
 // keyboard so that the client still behaves normally.
 type WaylandBackend struct {
 	engine *rime.Engine
-	waybar *waybar.Writer
 	im     *C.omarchy_rime_im
 
 	stop     chan struct{}
@@ -76,7 +74,7 @@ func getWaylandBackend() *WaylandBackend {
 
 // NewWaylandBackend connects to the Wayland display and binds the input
 // method globals.
-func NewWaylandBackend(engine *rime.Engine, wb *waybar.Writer) (*WaylandBackend, error) {
+func NewWaylandBackend(engine *rime.Engine) (*WaylandBackend, error) {
 	if os.Getenv("WAYLAND_DISPLAY") == "" && os.Getenv("WAYLAND_SOCKET") == "" {
 		return nil, errors.New("no Wayland display available")
 	}
@@ -88,7 +86,6 @@ func NewWaylandBackend(engine *rime.Engine, wb *waybar.Writer) (*WaylandBackend,
 
 	b := &WaylandBackend{
 		engine:  engine,
-		waybar:  wb,
 		im:      im,
 		stop:    make(chan struct{}),
 		stopped: make(chan struct{}),
