@@ -68,6 +68,12 @@ struct omarchy_rime_im {
     uint32_t vk_group;
     int vk_mods_valid;
 
+    /* Keys currently held down on the virtual keyboard.  The compositor
+     * keeps the virtual keyboard's state independently of the physical one,
+     * so a keyboard grab must not be released while one of these keys (or a
+     * modifier) is still down.  Linux input keycodes fit in 10 bits. */
+    uint32_t forwarded_down[1024 / 32];
+
     int active;
     int available;
     int have_keymap;
@@ -355,19 +361,63 @@ static void grab_keyboard(omarchy_rime_im *self) {
     zwp_input_method_keyboard_grab_v2_add_listener(self->keyboard_grab, &grab_listener, self);
 }
 
+static int forwarded_key_is_down(const omarchy_rime_im *self, uint32_t key) {
+    return key < 1024 && (self->forwarded_down[key / 32] & (1u << (key % 32))) != 0;
+}
+
+static void forwarded_key_set_down(omarchy_rime_im *self, uint32_t key, int down) {
+    if (key >= 1024)
+        return;
+    if (down)
+        self->forwarded_down[key / 32] |= 1u << (key % 32);
+    else
+        self->forwarded_down[key / 32] &= ~(1u << (key % 32));
+}
+
+/* Leave no key or modifier held on the virtual keyboard.
+ *
+ * A virtual keyboard has its own state in the compositor.  If the grab goes
+ * away while Ctrl is down, the physical Ctrl release is delivered to the
+ * client directly, but the virtual keyboard still says Ctrl is down.  The
+ * client then keeps seeing Ctrl until another modifier event happens. */
+static void reset_virtual_keyboard(omarchy_rime_im *self) {
+    if (self->virtual_keyboard) {
+        const uint32_t time = (uint32_t)now_ms();
+        for (uint32_t key = 0; key < 1024; key++) {
+            if (forwarded_key_is_down(self, key))
+                zwp_virtual_keyboard_v1_key(self->virtual_keyboard, time, key, WL_KEYBOARD_KEY_STATE_RELEASED);
+        }
+
+        /* Caps Lock and the layout group belong to the seat and must be
+         * preserved; depressed/latched modifiers must not survive a grab. */
+        zwp_virtual_keyboard_v1_modifiers(self->virtual_keyboard, 0, 0, self->mods_locked, self->group);
+        wl_display_flush(self->display);
+    }
+
+    memset(self->forwarded_down, 0, sizeof(self->forwarded_down));
+    self->mods_depressed = 0;
+    self->mods_latched = 0;
+    self->vk_depressed = 0;
+    self->vk_latched = 0;
+    self->vk_locked = self->mods_locked;
+    self->vk_group = self->group;
+    self->vk_mods_valid = 1;
+
+    if (self->xkb_state)
+        xkb_state_update_mask(self->xkb_state, 0, 0, self->mods_locked, 0, 0, self->group);
+}
+
 /* Releasing the grab object gives the keyboard back to the compositor, so
  * that the keys reach the focused client (an X11 client for example). */
 static void release_keyboard(omarchy_rime_im *self) {
-    if (!self->keyboard_grab)
-        return;
-
     /* No grab, no key repeat. */
     self->repeat_key = 0;
     self->repeat_armed = 0;
 
-    /* Invalidate the virtual keyboard modifier cache so that the next
-     * key forward will re-sync the modifiers from the new grab. */
-    self->vk_mods_valid = 0;
+    reset_virtual_keyboard(self);
+
+    if (!self->keyboard_grab)
+        return;
 
     zwp_input_method_keyboard_grab_v2_release(self->keyboard_grab);
     self->keyboard_grab = NULL;
@@ -485,8 +535,7 @@ void omarchy_im_disconnect(omarchy_rime_im *self) {
     if (!self)
         return;
 
-    if (self->keyboard_grab)
-        zwp_input_method_keyboard_grab_v2_release(self->keyboard_grab);
+    release_keyboard(self);
     if (self->virtual_keyboard)
         zwp_virtual_keyboard_v1_destroy(self->virtual_keyboard);
     if (self->input_method)
@@ -673,5 +722,6 @@ void omarchy_im_forward_key(omarchy_rime_im *self, uint32_t time, uint32_t keyco
     }
 
     zwp_virtual_keyboard_v1_key(self->virtual_keyboard, time, keycode, state);
+    forwarded_key_set_down(self, keycode, state == WL_KEYBOARD_KEY_STATE_PRESSED);
     wl_display_flush(self->display);
 }

@@ -15,7 +15,7 @@ int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName("omarchy-rime-go");
     app.setApplicationDisplayName("Rime Input Console");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion("0.3.0");
     app.setOrganizationName("omarchy-rime-go");
 
     // Matches the window to omarchy-rime-go.desktop, so the compositor

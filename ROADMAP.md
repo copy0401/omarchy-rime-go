@@ -1,0 +1,69 @@
+# omarchy-rime-go 實作進度與規劃
+
+最後更新：2026-12-03
+
+## 目標
+
+以 `omarchy-rime` 取代 fcitx5，成為 Omarchy／Hyprland 的全域 Rime 輸入法。
+候選字固定顯示在 Quickshell 列上，不顯示游標旁的浮動候選視窗；Qt 主控台負責
+方案、部署與列上外觀設定。
+
+## 已完成
+
+### Rime 引擎與主控台
+- [x] Qt 6／QML 主控台：真實 librime 組字、候選、選字、上屏、方案切換。
+- [x] 主題與語言跟隨 Omarchy（`en`、`zh-TW`、`zh-CN`）。
+- [x] Go cgo `internal/rime` 封裝，含 session 重建、ASCII 模式、選字標籤。
+- [x] 17 個 Qt 測試與 Go 各套件測試。
+- [x] `scripts/check-qml.sh`：build 前阻擋 QML syntax error，避免產生無法開啟的主控台。
+
+### 全域輸入
+- [x] Wayland `input-method-v2` + virtual keyboard。
+- [x] X11 XIM（GTK3 preedit、feedback、caret、上屏）。
+- [x] 未消耗按鍵轉發、長按 Backspace 重複、Ctrl+Space 切換並清除組字。
+- [x] 單一實例鎖、席位被搶時退避重試與錯誤狀態。
+- [x] fcitx 相容 D-Bus controller，Omarchy 原生鍵盤小工具與 Super+I 可用。
+- [x] `takeover.sh`／`restore-fcitx5.sh`，處理 fcitx5 自動重啟與 XDG autostart。
+
+### Quickshell 與設定同步
+- [x] 候選字固定顯示於列上；主題強調色＋底線，不加粗，不顯示 preedit。
+- [x] 方案選字標籤、`menu/page_size`、點擊上屏、滾輪換頁、右鍵開主控台。
+- [x] 總頁數修正：以 candidate-list iterator 計算完整候選數，顯示 `‹目前頁/總頁數›`。
+- [x] 主控台重新部署跨行程同步到 daemon，方案清單立即更新。
+- [x] 列上字體與字體大小設定檔（`~/.config/omarchy-rime-go/bar.json`）。
+
+## 目前優先處理
+
+### P0：輸入正確性與穩定性
+- [ ] **修飾鍵卡住**：已加入 grab release 時的按鍵 release 與 modifiers 歸零；
+      仍需使用者在真實桌面反覆測試 Ctrl+Space、按住 Ctrl 切換視窗、切換後快捷鍵。
+- [ ] 被 Rime 消耗的多個按鍵，其 release 追蹤目前各後端只記一鍵，應改成集合，
+      避免組合鍵後出現多餘的 release。
+- [ ] 每次變更後跑 `./bin/build`、`./bin/test`、`./bin/test-go`，並做一輪真實
+      Wayland／X11 輸入 smoke test；測試結束關閉測試視窗。
+
+### P1：主控台 UI 重做（上一次版本已還原）
+- [ ] 上次單一 `Main.qml` 大改寫產生多個頂層物件，導致 QML 無法載入；已還原可用版本。
+- [ ] 重做時把側欄、分頁、設定列、狀態列拆成獨立 QML component，不再於根物件外宣告元件。
+- [ ] 每步先過 `scripts/check-qml.sh`，再實際啟動確認；補乾淨的淺色／深色截圖。
+- [ ] 字體設定需端到端確認：主控台修改 → `bar.json` → Quickshell 立即改變，
+      包含字體 family、size、Reset 三條路徑。
+
+### P2：發佈品質
+- [ ] 統一版本號（`PKGBUILD`、主控台關於資訊、README）並更新套件版本。
+- [ ] 驗證重新登入後 environment.d、Wayland、X11、Quickshell 全部自動生效。
+- [ ] 以 `pactree`／`pacman -Qi` 檢查 Omarchy 套件對 fcitx5 的依賴，再決定是否提供移除指引。
+- [ ] 更新 AGENTS.md 的已知協定細節與手動驗證清單。
+
+### P3：後續改善
+- [ ] 更完整的整合測試（自動啟動臨時 Wayland client、驗證 commit 與 modifier 狀態）。
+- [ ] X11 與 Wayland 的按鍵／修飾鍵行為共用測試案例。
+- [ ] 視實際需求增加列上外觀選項，但不引入浮動候選視窗。
+
+## 下次工作順序
+
+1. 實測並收尾修飾鍵卡住問題。
+2. 修正多鍵 swallowed-release 追蹤。
+3. 以可載入、可測試的小步方式重做主控台 UI。
+4. 驗證字體設定即時生效，更新文件、版本與截圖。
+5. 重新登入驗收，再評估是否完全移除 fcitx5。

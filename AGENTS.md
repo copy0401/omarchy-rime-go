@@ -121,7 +121,9 @@ omarchy-rime-go/
    `mask` 該 unit 並把 `~/.config/autostart/org.fcitx.Fcitx5.desktop` 覆寫成
    `Hidden=true`；`restore-fcitx5.sh` 負責 unmask 與移除覆寫。席位被搶時守護程式
    退避重試，並把狀態檔寫成 `class: "error"`，讓列上小工具隱藏而不是顯示過期內容。
-14. **Quickshell 外掛更新要換 URL**：shell 以檔案 URL 快取已載入的元件，這個 Qt
+14. **釋放 Wayland grab 要清 virtual keyboard 狀態**：virtual keyboard 在 compositor 中有獨立狀態。`release_keyboard()` 必須補送仍按下的已轉發按鍵的 release，並把 depressed／latched modifiers 歸零（保留 locked 與 group）；只清 `vk_mods_valid` 會讓客戶端的 Ctrl 偶爾卡住。
+15. **Rime 總頁數不能用 `menu.num_candidates`**：它是目前頁候選數。完整總數用 `candidate_list_begin/next/end`，在 `internal/rime` 與 Qt 主控台都一樣；候選清單隨組字改變時才重算。
+16. **Quickshell 外掛更新要換 URL**：shell 以檔案 URL 快取已載入的元件，這個 Qt
    版本沒有 `Qt.clearComponentCache()`（實測 `typeof Qt.clearComponentCache === "undefined"`），
    覆寫 `BarWidget.qml` 不會讓新程式上列，改檔名也會因 Quickshell 的目錄快取報
    `File name case mismatch`。`scripts/install-quickshell-widget.sh` 因此把外掛裝到
@@ -131,6 +133,7 @@ omarchy-rime-go/
 
 ## 給 Agent 的工作規範
 
+0. **QML 修改先過語法檢查**：`./bin/build` 會先跑 `scripts/check-qml.sh`。QML 文件只能有一個根物件；不要把多個 `Component`／`Item` 放在 `ApplicationWindow` 後面。自訂元件應拆成獨立 `.qml` 檔並加入 `resources.qrc`。修改後必須實際啟動主控台，不能只看編譯成功。
 1. **先寫可測邏輯**：`internal/rime` 的 cgo 封裝、`internal/quickshell` 的 JSON 序列化都要有測試覆蓋。
 2. **小步迭代**：每次變更控制在單一模組，完成後跑 `go build` 和測試。
 3. **cgo 生命週期**：`RimeApi` 的 context、status、commit 取得後必須配對 `free_*`；`RIME_STRUCT_INIT` 不可省略。

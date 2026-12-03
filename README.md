@@ -139,8 +139,12 @@ Omarchy v4 的列由 Quickshell 繪製，沒有 Waybar 的 `custom` 模組協定
      每頁候選數用方案的 `menu/page_size`
    - 被選中的候選字（space 會上屏的那個）以主題強調色加**底線**標記，
      不用粗體；隨選字、換頁、方向鍵即時移動
-   - 換頁指示 `‹N›` 只在有多頁時出現
-   - 滑鼠：**點擊候選字直接上屏**、**滾輪換頁**（列上即可翻頁）、
+   - 換頁指示 `‹目前頁/總頁數›` 只在有多頁時出現。`RimeMenu.num_candidates`
+     其實是**目前頁**的候選數，不是全部候選數；引擎因此用
+     `candidate_list_begin/next/end` 走訪完整候選清單來計算總頁數
+   - 主控台「選項」可設定列上候選字的字體與字體大小；設定寫入
+     `~/.config/omarchy-rime-go/bar.json`，小工具以 `FileView` 監看並立即套用
+   - 滑鼠：**點擊候選字直接上屏**、**滾輪換頁**（向上滾下一頁、向下滾上一頁）、
      badge 的**右鍵**開啟主控台（左鍵不做事，避免誤開視窗）
    - 閒置時顯示「中」，ASCII 模式顯示「A」；守護程式不是目前的輸入法
      （例如 fcitx5 搶走席位）時整個隱藏
@@ -165,7 +169,10 @@ omarchy-rime-quickshell     # 使用者安裝後的指令
 | --- | --- |
 | `text` / `alt` / `tooltip` / `class` | 與舊 Waybar 契約相同，`class` 為 `idle` / `composing` / `ascii` / `error` |
 | `preedit` | 目前組字字串 |
-| `candidates` | 候選字（最多全部，小工具只顯示前 9 個） |
+| `candidates` | 目前頁的候選字（數量依方案的 `menu/page_size`） |
+| `selectLabels` | 每個候選字的選字標籤 |
+| `highlight` | 目前頁被選中候選字的 0-based 索引 |
+| `pageSize` / `page` / `lastPage` / `totalPages` | 每頁數量、目前頁（1-based）、是否最後頁、總頁數 |
 | `schema` | 目前方案名稱 |
 | `ascii` | ASCII 模式時為 `true` |
 
