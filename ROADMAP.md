@@ -48,6 +48,12 @@
       進一步修復 X11 後端改用**硬體 keycode** 配對：原先用 keysym，會隨 Shift 等修飾鍵
       變化（Shift+a 先鬆 Shift，release 的 keysym 變 `a`），組合鍵後多餘的 release
       會被轉發給客戶端。Wayland 後端本來就用 keycode。
+- [x] **Super 組合鍵被 Rime 吞掉**：librime 的 `KeyEvent::super()` 用 `kSuperMask`
+      （1<<26），不是 X 的 Mod4（1<<6）；不換位時 Super+C/V 等會被 speller 當普通
+      字母組字，客戶端收不到。`internal/rime` 新增 `translateXMask()` 在
+      `ProcessKey` 換位，Ctrl/Shift/Alt 位序與 librime 一致可直傳
+      （已對照 librime key_table.h/cc 源碼）。`MaskRelease` 同步修正為 1<<30。
+      測試：mask 位序、換位函式、真引擎組合鍵轉發。
 - [ ] 已知小限制（記錄備查）：X11 的 Ctrl+Space toggle 無 repeat 防抖，按住不放
       會因 X server 的 auto-repeat 重複觸發中英切換；Wayland 端用
       `set_repeat_consumed(0)` 已避免。

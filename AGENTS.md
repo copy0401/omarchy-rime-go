@@ -139,6 +139,14 @@ omarchy-rime-go/
     keysym——它隨 Shift 等修飾鍵狀態變化（按 Shift+a、先鬆 Shift，release 的 keysym 會變成
     `a` 而非 `A`），條目匹配不上就會把沒有配對 press 的 release 轉發給客戶端。
 
+18. **修飾鍵 mask 直傳 librime，唯 Super 需換位**：librime 的 `RimeModifier`
+    （key_table.h）採 X11 位序——Shift 1<<0、Lock 1<<1、Control 1<<2、Alt/Mod1 1<<3、
+    Mod4 1<<6，所以兩個後端產生的 X mask 可直傳 `RimeProcessKey`。例外是 Super：
+    librime 的 `KeyEvent::super()` 與綁定語法 "Super+…" 用 `kSuperMask`（1<<26）而非
+    X 的 Mod4（1<<6），不換位的話 Super+字母會被 speller 當普通字母吃進組字，
+    系統快捷鍵到不了客戶端。`internal/rime` 的 `translateXMask()` 負責換位，
+    `MaskRelease` 也是 librime 的 1<<30（不是 X 的 1<<31）。
+
 ## 給 Agent 的工作規範
 
 0. **QML 修改先過語法檢查**：`./bin/build` 會先跑 `scripts/check-qml.sh`。QML 文件只能有一個根物件；不要把多個 `Component`／`Item` 放在 `ApplicationWindow` 後面。自訂元件應拆成獨立 `.qml` 檔並加入 `resources.qrc`。修改後必須實際啟動主控台，不能只看編譯成功。

@@ -415,7 +415,7 @@ func (e *Engine) ProcessKey(keyCode uint32, mask uint32) (*Context, error) {
 		return nil, err
 	}
 
-	processed := C.api_process_key(e.api, e.sessionID, C.int(keyCode), C.int(mask))
+	processed := C.api_process_key(e.api, e.sessionID, C.int(keyCode), C.int(translateXMask(mask)))
 	if processed == 0 {
 		return nil, nil // Key not consumed by Rime
 	}
@@ -1060,14 +1060,32 @@ func (e *Engine) convertContext(cctx *C.RimeContext) *Context {
 }
 
 // Key masks matching X11/Wayland key event modifiers.
+//
+// librime uses the X11 modifier layout (see RimeModifier in librime's
+// key_table.h): Shift 1<<0, Lock 1<<1, Control 1<<2, Alt/Mod1 1<<3,
+// Mod4 1<<6.  The one exception is Super: librime's KeyEvent::super() and
+// the "Super" binding syntax use kSuperMask (1<<26), not the X Mod4 bit,
+// so translateXMask moves the bit before the mask reaches RimeProcessKey.
 const (
 	MaskShift   = 1 << 0
 	MaskLock    = 1 << 1
 	MaskControl = 1 << 2
-	MaskMod1    = 1 << 3 // Alt
+	MaskMod1    = 1 << 3  // Alt
 	MaskMod2    = 1 << 4
 	MaskMod3    = 1 << 5
-	MaskMod4    = 1 << 6 // Super/Win
+	MaskMod4    = 1 << 6  // Super/Win as reported by X11 and Wayland
 	MaskMod5    = 1 << 7
-	MaskRelease = 1 << 31 // Key release flag
+	MaskSuper   = 1 << 26 // librime's kSuperMask
+	MaskRelease = 1 << 30 // librime's kReleaseMask
 )
+
+// translateXMask converts the X11 modifier mask the backends report into
+// the mask librime expects.  Without this, Super+key would lose its
+// modifier inside librime: the speller would treat Super+c as a plain c
+// and swallow the shortcut instead of letting the backend forward it.
+func translateXMask(mask uint32) uint32 {
+	if mask&MaskMod4 != 0 {
+		mask = mask&^MaskMod4 | MaskSuper
+	}
+	return mask
+}
