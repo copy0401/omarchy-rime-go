@@ -50,12 +50,17 @@
       Wayland／X11 輸入 smoke test；測試結束關閉測試視窗。
 
 ### P1：主控台 UI（單頁精簡版）
-- [x] 主控台改為單一頁面、單行測試輸入欄位：上方方案＋中英狀態＋重新部署，
+- [x] 主控台改為單一頁面、單行測試輸入欄位：上方方案＋中英狀態＋重新部署＋資料夾按鈕，
       中段單行輸入＋候選列＋上屏輸出，底部列上字體設定；移除 4 分頁與側欄。
 - [x] QML 載入失敗根因修復：`Component { id: 大寫 }` 5 處（Qt 6 ID 不能大寫開頭）、
       11 處 `Frame { radius: }`、badge `Rectangle { padding: }`、
       delegate `containsMouse` 錯放，全部修正後主控台可開啟。
-- [ ] 字體設定真實桌面確認：主控台修改 → `bar.json` → Quickshell 立即改變。
+- [x] 字體下拉選單逐字豎排修復：`[""] + backend.fontFamilies` 在 QML 的 JS 裡是
+      字串相加，模型變成 21365 個單字元項（"Adwaita Sans" 顯示成 a/d/w/a/i/t/a）；
+      改用 `[""].concat(backend.fontFamilies)` 後為 886 個完整字體條目。
+      空字串佔位項加自訂 delegate 顯示「主題字體（自動）」。
+- [x] 字體設定端到端確認：主控台 SpinBox → `bar.json`（22）→ widget 熱載入即時變化
+      （直接改 bar.json 為 34，列上「中」徽章立即放大，讀取路徑生效）。
 
 ### P2：發佈品質
 - [ ] 統一版本號（`PKGBUILD`、主控台關於資訊、README）並更新套件版本。

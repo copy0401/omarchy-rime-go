@@ -93,6 +93,18 @@ ApplicationWindow {
                 font.pixelSize: 12
                 onClicked: backend.redeploy()
             }
+
+            // Open the Rime user data directory
+            Button {
+                flat: true
+                text: qsTr("Data folder")
+                Layout.preferredHeight: 34
+                font.pixelSize: 12
+                onClicked: backend.openUserDataDir()
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Open the Rime user data directory (%1)").arg(backend.userDataDir)
+                ToolTip.delay: 400
+            }
         }
 
         // ---------- Single-line test input field ----------
@@ -329,10 +341,12 @@ ApplicationWindow {
 
                 ComboBox {
                     id: fontFamilyCombo
-                    Layout.preferredWidth: 220
+                    Layout.preferredWidth: 260
                     Layout.preferredHeight: 30
                     focusPolicy: Qt.NoFocus
-                    model: [""] + backend.fontFamilies
+                    // concat(), not "+": [""] + array stringifies both sides and
+                    // would turn the model into one item per character.
+                    model: [""].concat(backend.fontFamilies)
                     displayText: currentIndex === 0 ? qsTr("Theme font (auto)") : currentText
                     currentIndex: {
                         if (backend.barFontFamily === "") return 0
@@ -344,6 +358,18 @@ ApplicationWindow {
                         backend.setBarFontFamily(val)
                     }
                     ToolTip.text: qsTr("Font family for bar candidates")
+
+                    // The first model entry is the empty string ("theme
+                    // default"); label it instead of rendering a blank row.
+                    delegate: ItemDelegate {
+                        id: fontDelegate
+                        required property var model
+                        required property int index
+                        width: ListView.view ? ListView.view.width : fontFamilyCombo.width
+                        text: model.modelData === "" ? qsTr("Theme font (auto)") : model.modelData
+                        highlighted: fontFamilyCombo.highlightedIndex === index
+                        hoverEnabled: fontFamilyCombo.hoverEnabled
+                    }
                 }
 
                 SpinBox {
