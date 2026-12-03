@@ -154,6 +154,12 @@ omarchy-rime-go/
     （與實體鍵盤行為一致）。主控台 `src/keymap.cpp` 已對齊此行為；
     早期把大寫轉小寫的 `NormalizeKeysym` 已刪除，勿再加回。
 
+20. **選字鍵確認後立即上屏**：select key（數字或 `alternative_select_keys`）會把候選
+    清空、把選中的文字留在組字裡等下一鍵——注音下下一碼會直接黏在後面
+    （「人啊ㄖ」看起來像多了一碼）。`Engine.ProcessKey` 記住 `hadCandidates`，
+    消耗鍵把候選清空且 preedit 非空時自動 `api_commit_composition`。
+    重置點：TakeCommit 有內容、ClearComposition、CommitComposition、createSession。
+
 ## 給 Agent 的工作規範
 
 0. **QML 修改先過語法檢查**：`./bin/build` 會先跑 `scripts/check-qml.sh`。QML 文件只能有一個根物件；不要把多個 `Component`／`Item` 放在 `ApplicationWindow` 後面。自訂元件應拆成獨立 `.qml` 檔並加入 `resources.qrc`。修改後必須實際啟動主控台，不能只看編譯成功。

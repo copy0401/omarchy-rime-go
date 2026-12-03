@@ -228,6 +228,12 @@ type Engine struct {
 	schemaID  string
 	asciiMode bool
 
+	// hadCandidates remembers whether the last processed key left a
+	// candidate list on screen.  When the next consumed key empties it, a
+	// select key has confirmed a candidate and the engine commits the
+	// composition immediately (see ProcessKey).
+	hadCandidates bool
+
 	// The selection labels of the current schema, read from its
 	// configuration (menu/alternative_select_labels or the characters of
 	// menu/alternative_select_keys).  Cached per schema id.
@@ -370,6 +376,8 @@ func (e *Engine) createSession() error {
 		return errors.New("engine not initialized")
 	}
 
+	e.hadCandidates = false
+
 	sessionID := C.api_create_session(e.api)
 	if sessionID == 0 {
 		return errors.New("failed to create Rime session")
@@ -420,7 +428,25 @@ func (e *Engine) ProcessKey(keyCode uint32, mask uint32) (*Context, error) {
 		return nil, nil // Key not consumed by Rime
 	}
 
-	return e.getContext()
+	ctx, err := e.getContext()
+	if err != nil {
+		return nil, err
+	}
+
+	// A select key (digit or alternative_select_keys) empties the candidate
+	// list and leaves the chosen text in the composition, waiting for the
+	// next key.  Commit it right away: waiting makes the selection look
+	// like an extra code stuck to the composition until the next keystroke.
+	// bopomofo users expect the candidate on screen as soon as they press
+	// its select key.
+	if e.hadCandidates && len(ctx.Menu.Candidates) == 0 && ctx.Composition.Preedit != "" {
+		C.api_commit_composition(e.api, e.sessionID)
+		e.hadCandidates = false
+		return e.getContext()
+	}
+	e.hadCandidates = len(ctx.Menu.Candidates) > 0
+
+	return ctx, nil
 }
 
 // CommitComposition commits the current composition.
@@ -433,6 +459,7 @@ func (e *Engine) CommitComposition() (*Context, error) {
 	}
 
 	C.api_commit_composition(e.api, e.sessionID)
+	e.hadCandidates = false
 	return e.getContext()
 }
 
@@ -446,6 +473,7 @@ func (e *Engine) ClearComposition() (*Context, error) {
 	}
 
 	C.api_clear_composition(e.api, e.sessionID)
+	e.hadCandidates = false
 	e.resetTotalCandidates()
 	return e.getContext()
 }
@@ -615,6 +643,8 @@ func (e *Engine) takeCommit() (string, error) {
 	if commit.text == nil {
 		return "", nil
 	}
+	// A commit empties the composition: the candidate state starts over.
+	e.hadCandidates = false
 	return C.GoString(commit.text), nil
 }
 
@@ -639,6 +669,8 @@ func (e *Engine) TakeCommit() (string, error) {
 	if commit.text == nil {
 		return "", nil
 	}
+	// A commit empties the composition: the candidate state starts over.
+	e.hadCandidates = false
 	return C.GoString(commit.text), nil
 }
 
