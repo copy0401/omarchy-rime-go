@@ -262,6 +262,17 @@ func (b *X11Backend) applyContext(ctx *rime.Context) {
 		return
 	}
 
+	// Force inline mode from config to ensure we always use the current setting,
+	// even if SetInlineMode was just called.
+	mode := inlinecfg.Off
+	b.mu.Lock()
+	if b.inlineMode == "" {
+		mode = inlinecfg.Composition
+	} else {
+		mode = b.inlineMode
+	}
+	b.mu.Unlock()
+
 	commit, err := b.engine.TakeCommit()
 	if err == nil && commit != "" {
 		text := C.CString(commit)
@@ -273,7 +284,7 @@ func (b *X11Backend) applyContext(ctx *rime.Context) {
 		b.havePreedit = false
 		b.mu.Unlock()
 
-		if havePreedit && b.currentInlineMode() != inlinecfg.Off {
+		if havePreedit && mode != inlinecfg.Off {
 			empty := C.CString("")
 			C.omarchy_x11_set_preedit(b.x11, empty, 0)
 			C.free(unsafe.Pointer(empty))
@@ -281,24 +292,43 @@ func (b *X11Backend) applyContext(ctx *rime.Context) {
 		return
 	}
 
-	mode := b.currentInlineMode()
-	if mode == inlinecfg.Off {
-		// The preedit lives on the bar widget; the client never sees it and
-		// there is nothing to keep in sync here.
-		return
-	}
-
 	preedit := ctx.Composition.Preedit
 	if mode == inlinecfg.Preview && ctx.Commit != "" {
 		preedit = ctx.Commit
 	}
-	if preedit == "" {
+
+	// The composition is empty: the focused client must not show any leftover
+	// preedit or preview text, regardless of the mode.  Send an explicit empty
+	// preedit whenever we previously showed something, or whenever the mode
+	// would render text, to force a client-side refresh.
+	//
+	// We use the *composition* preedit to decide emptiness, not the rendered
+	// preview, because in Preview mode ctx.Commit can keep a stale non-empty
+	// value after Backspace empties the composition.
+	if ctx.Composition.Preedit == "" {
 		b.mu.Lock()
-		havePreedit := b.havePreedit
+		prev := b.havePreedit
 		b.havePreedit = false
 		b.mu.Unlock()
 
-		if havePreedit {
+		if prev || mode != inlinecfg.Off {
+			empty := C.CString("")
+			C.omarchy_x11_set_preedit(b.x11, empty, 0)
+			C.free(unsafe.Pointer(empty))
+		}
+		return
+	}
+
+	// Mode is Off with a non-empty composition: the preedit lives only on the
+	// bar widget, the client must not see it.  If we previously showed inline
+	// text, clear it now.
+	if mode == inlinecfg.Off {
+		b.mu.Lock()
+		prev := b.havePreedit
+		b.havePreedit = false
+		b.mu.Unlock()
+
+		if prev {
 			empty := C.CString("")
 			C.omarchy_x11_set_preedit(b.x11, empty, 0)
 			C.free(unsafe.Pointer(empty))
@@ -313,16 +343,6 @@ func (b *X11Backend) applyContext(ctx *rime.Context) {
 	b.mu.Lock()
 	b.havePreedit = true
 	b.mu.Unlock()
-}
-
-// inlineMode reports what the focused client sees as the preedit.
-func (b *X11Backend) currentInlineMode() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.inlineMode == "" {
-		return inlinecfg.Composition
-	}
-	return b.inlineMode
 }
 
 // SetInlineMode selects what the focused client sees as the preedit
@@ -376,7 +396,11 @@ func (b *X11Backend) toggleASCII() {
 
 	if ascii {
 		log.Println("X11: ASCII mode")
-		// Clear the composition when entering ASCII mode.
+		// Clear the composition when entering ASCII mode.  Clearing the
+		// composition empties the inline preedit, and applyContext forces a
+		// client-side refresh so no leftover inline text remains.  The inline
+		// mode itself is left untouched so switching back to Chinese restores
+		// the previous behavior.
 		ctx, err := b.engine.ClearComposition()
 		if err != nil {
 			log.Printf("X11: clearing composition failed: %v", err)
