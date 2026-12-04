@@ -432,7 +432,6 @@ ApplicationWindow {
                                 Layout.margins: 6
                                 Layout.bottomMargin: 4
                                 placeholderText: qsTr("Filter fonts…")
-                                clearButtonEnabled: true
                                 onTextChanged: fontFamilyCombo.fontFilter = text
                             }
 
@@ -460,12 +459,13 @@ ApplicationWindow {
                                     highlighted: fontList.currentIndex === index
                                     onClicked: {
                                         var val = modelData // "" or a font family
-                                        fontFamilyCombo.fontFilter = "" // reset the filter after picking
-                                        // Map back to the index in the full model.
-                                        var fullIdx = fontFamilyCombo.model.indexOf(val)
-                                        fontFamilyCombo.currentIndex = fullIdx < 0 ? 0 : fullIdx
+                                        // Applying the value to the backend re-evaluates the
+                                        // currentIndex binding against the full model, so no
+                                        // manual index mapping is needed (and mapping by
+                                        // fontFamilyCombo.model.indexOf would break inside the
+                                        // nested delegate scope).
                                         backend.setBarFontFamily(val)
-                                        fontFamilyCombo.accepted()
+                                        fontFamilyCombo.fontFilter = "" // reset the filter after picking
                                         fontPopup.close()
                                     }
                                 }
