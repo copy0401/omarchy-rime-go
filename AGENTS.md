@@ -167,6 +167,12 @@ omarchy-rime-go/
     commit 前後計時器仍發合成鍵，剛輸入的字會被馬上刪掉。目前一律傳 0（按一次
     刪一碼），`wayland_c.c` 的 repeat 機制保留，恢復時把消耗分支改回 1（或做成 flag）。
 
+22. **Wayland 連線中斷要重連**：`omarchy_im_poll` 回傳負值代表 Wayland 連線已斷（protocol
+    error、compositor 重啟等）。`WaylandBackend.loop` 會呼叫 `reconnect()`：丟棄舊 `im`、
+    清掉 per-connection 狀態（`active`、`havePreedit`、`swallowed`、`pendingCommit`），
+    再以 0.5s→10s 指數退避重連；`b.im` 只在事件迴圈 goroutine 存取。不要改成直接
+    `os.Exit`——前景模式（`--foreground`）會整個死掉，且會連帶中斷 XIM。
+
 ## 給 Agent 的工作規範
 
 0. **QML 修改先過語法檢查**：`./bin/build` 會先跑 `scripts/check-qml.sh`。QML 文件只能有一個根物件；不要把多個 `Component`／`Item` 放在 `ApplicationWindow` 後面。自訂元件應拆成獨立 `.qml` 檔並加入 `resources.qrc`。修改後必須實際啟動主控台，不能只看編譯成功。

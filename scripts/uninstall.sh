@@ -48,8 +48,14 @@ rm -f "$ENV_DIR/90-omarchy-rime.conf"
 echo "==> 2/4 Removing the Quickshell bar widget"
 if command -v omarchy-shell >/dev/null 2>&1; then
   omarchy plugin disable copy0401.rime-go >/dev/null 2>&1 || true
+  # Releases before the marketplace rename used the reserved org.omarchy.rime
+  # id.  Disable it too so upgrading from one of those leaves no stale widget.
+  omarchy plugin disable org.omarchy.rime >/dev/null 2>&1 || true
 fi
-rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins"/copy0401.rime-go* 2>/dev/null || true
+rm -rf \
+  "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins"/copy0401.rime-go* \
+  "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins"/org.omarchy.rime* \
+  2>/dev/null || true
 
 echo "==> 3/4 Removing binaries, launcher entry and data"
 rm -f \

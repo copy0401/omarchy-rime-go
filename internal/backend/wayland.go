@@ -14,6 +14,7 @@ import (
 	"log"
 	"os"
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/omarchy/omarchy-rime-go/internal/inlinecfg"
@@ -130,10 +131,54 @@ func (b *WaylandBackend) loop() {
 		ready := C.omarchy_im_poll(b.im, 100)
 		if ready < 0 {
 			log.Println("Wayland: the connection to the compositor was lost")
-			return
+			if !b.reconnect() {
+				return
+			}
 		}
-		if ready == 0 {
-			continue
+	}
+}
+
+// reconnect drops the broken Wayland connection and opens a new one.  It
+// returns false when the backend is stopped while waiting.  libwayland is not
+// thread-safe, so this runs on the event loop goroutine.
+//
+// Without this a single protocol error (for example the compositor dropping
+// the connection) left the daemon running with its X11 backend only: Wayland
+// clients silently had no input method until the service was restarted.
+func (b *WaylandBackend) reconnect() bool {
+	if b.im != nil {
+		C.omarchy_im_disconnect(b.im)
+		b.im = nil
+	}
+
+	// The per-connection state died with the connection.
+	b.mu.Lock()
+	b.active = false
+	b.havePreedit = false
+	b.swallowed.reset()
+	b.unavailable = false
+	b.pendingCommit = ""
+	b.mu.Unlock()
+
+	delay := 500 * time.Millisecond
+	for {
+		select {
+		case <-b.stop:
+			return false
+		case <-time.After(delay):
+		}
+
+		im := C.omarchy_im_connect()
+		if im != nil {
+			b.im = im
+			log.Println("Wayland: reconnected to the compositor")
+			return true
+		}
+
+		log.Printf("Wayland: reconnecting to the compositor failed, retrying in %s", delay)
+		delay *= 2
+		if delay > 10*time.Second {
+			delay = 10 * time.Second
 		}
 	}
 }

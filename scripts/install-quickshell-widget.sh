@@ -47,6 +47,17 @@ for old in "$PLUGDIR"/copy0401.rime-go*; do
     rm -rf "$old"
 done
 
+# Releases before the marketplace rename used the reserved org.omarchy.rime
+# id.  Disable and remove that staging, otherwise an upgrade leaves a second,
+# stale widget on the bar next to the renamed one.
+if command -v omarchy-shell >/dev/null 2>&1; then
+    omarchy plugin disable org.omarchy.rime >/dev/null 2>&1 || true
+fi
+for old in "$PLUGDIR"/org.omarchy.rime*; do
+    [ -d "$old" ] || continue
+    rm -rf "$old"
+done
+
 mkdir -p "$(dirname "$DEST")"
 rm -rf "$DEST"
 cp -r "$SOURCE" "$DEST"
