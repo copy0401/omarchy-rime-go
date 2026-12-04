@@ -65,14 +65,16 @@ OMARCHY_RIME_DEBUG=1 ./build/omarchy-rime --foreground
 接管 `fcitx5`：
 
 ```sh
-./scripts/takeover.sh     # 停用 fcitx5、啟用 omarchy-rime.service、寫入 environment.d
-./scripts/restore-fcitx5.sh
+./scripts/takeover.sh      # 停用 fcitx5、啟用 omarchy-rime.service、寫入 environment.d
+./scripts/restore-fcitx5.sh  # 只解除接管，恢復 fcitx5
+./scripts/uninstall.sh     # 完整移除並恢復 fcitx5（見下方「移除」）
 ```
 
 使用者安裝（`./bin/install`）之後，同樣的腳本會安裝為
-`~/.local/bin/omarchy-rime-takeover` 與 `~/.local/bin/omarchy-rime-restore-fcitx5`，
-腳本會自行找到 `~/.local/bin/omarchy-rime`。接管時也會一併安裝 Quickshell 列上的
-Rime 小工具（`omarchy-rime-quickshell`，可單獨執行）。
+`~/.local/bin/omarchy-rime-takeover`、`~/.local/bin/omarchy-rime-restore-fcitx5`
+與 `~/.local/bin/omarchy-rime-uninstall`，腳本會自行找到 `~/.local/bin/omarchy-rime`。
+接管時也會一併安裝 Quickshell 列上的 Rime 小工具（`omarchy-rime-quickshell`，
+可單獨執行）。
 
 `takeover.sh` 寫入 `~/.config/environment.d/90-omarchy-rime.conf`：
 
@@ -84,6 +86,48 @@ Rime 小工具（`omarchy-rime-quickshell`，可單獨執行）。
 | `GTK_IM_MODULE` | 不設定 | 設定成 `xim` 會讓 GTK3 在 Wayland 上失去輸入法；GTK3 會自行選擇 |
 
 Wayland 端不需要任何環境變數，重新登入後即可完全生效。
+
+## 移除
+
+完整移除 `omarchy-rime-go`，並把桌面輸入法交還給 Omarchy 內建的 `fcitx5`：
+
+```sh
+# 系統套件安裝（/usr）：
+sudo omarchy-rime-uninstall
+# 使用者安裝（~/.local）：
+omarchy-rime-uninstall
+# 或從 repo 直接跑（自動偵測系統／使用者安裝位置）：
+./scripts/uninstall.sh
+```
+
+`uninstall.sh` 依序執行，**保證移除後 `fcitx5` 與 `omarchy xcompose` 恢復正常**：
+
+1. **恢復 fcitx5**：停用並移除 `omarchy-rime.service`（釋放 Wayland 輸入法席位）、
+   unmask `omarchy-fcitx5.service`、移除 XDG autostart 的 `Hidden=true` 覆寫，
+   並重新啟用 `omarchy-fcitx5.service`。
+2. **還原輸入法環境變數**：刪除 `takeover.sh` 寫入的
+   `~/.config/environment.d/90-omarchy-rime.conf`。Omarchy 自己的 fcitx5
+   環境變數（`XMODIFIERS`、`QT_IM_MODULE` 等）隨即生效，
+   `omarchy restart xcompose` 因此回到「重啟 fcitx5 套用 `~/.XCompose`」的正常行為
+   （接管時 fcitx5 unit 被 mask，該命令最後一步會失敗；unmask 後即恢復）。
+3. **移除 Quickshell 小工具**：`omarchy plugin disable org.omarchy.rime` 並刪除
+   `~/.config/omarchy/plugins/org.omarchy.rime-*`。
+4. **刪除二進位、啟動器入口、icon、systemd unit**（視安裝位置在 `/usr` 或 `~/.local`）。
+
+預設**保留**你的設定與 Rime 學習詞典（`~/.config/omarchy-rime-go`、
+`~/.local/share/omarchy-rime-go`、`~/.local/share/omarchy-rime`），以便重新安裝時
+沿用；要一併清除請加 `--purge`：
+
+```sh
+omarchy-rime-uninstall --purge
+```
+
+> **恢復後確認**：登出／重新登入後執行
+> `systemctl --user status omarchy-fcitx5.service`（應為 active），再
+> `omarchy restart xcompose` 套用你的 `~/.XCompose`。列上的輸入法指示器會
+> 再次顯示 fcitx5 的方案，`Super + I` 切換由 fcitx5 處理。
+> 若只想暫時交還 fcitx5（還保留 omarchy-rime）、日後再接管，用
+> `restore-fcitx5.sh` 而非 `uninstall.sh`。
 
 ## 鍵盤操作
 
@@ -102,8 +146,15 @@ Wayland 端不需要任何環境變數，重新登入後即可完全生效。
 
 ## 建置
 
-需求：Qt 6（Base、Declarative）、`librime`、`qmake6`、C++17 編譯器；
-守護程式另需 Go、`wayland-client`、`xkbcommon`、`xcb-imdkit`、`xkbcommon-x11`。
+**執行／運行依賴**（與 `pkgbuild/PKGBUILD` 的 `depends` 一致）：
+
+| 套件 | 用途 |
+| --- | --- |
+| `qt6-base`、`qt6-declarative`、`qt6-wayland` | Qt 6 主控台（Base、QML/Quick、Wayland） |
+| `librime`、`librime-data` | Rime 引擎與共用詞典資料 |
+| `wayland`、`libxcb`、`libxkbcommon`、`xcb-imdkit`、`xcb-util`、`xkeyboard-config` | 守護程式的 Wayland 與 X11/XIM 後端 |
+
+**建置依賴**（`makedepends`）：`gcc`、`make`、`go`、`wayland-protocols`（產生 Wayland 協定）、`qmake6`。
 
 ```sh
 ./bin/build     # qmake6 + make，產出 build/omarchy-rime-go
@@ -121,6 +172,33 @@ Wayland 端不需要任何環境變數，重新登入後即可完全生效。
 有免密碼 `sudo` 時會用 `pkgbuild/PKGBUILD` 以 `makepkg -fsi` 安裝；
 否則自動退回使用者安裝（`~/.local/bin`、`~/.local/share/applications`），
 一樣會出現在應用程式啟動器。
+
+## 使用
+
+主控台是 Rime 的**測試台／操作介面**，守護程式是**真正的全域輸入法**。兩者共用同一
+Rime 引擎與 Quickshell 契約。
+
+**開啟主控台**（測試輸入、切換方案、重新部署、調整列上字體／內聯樣式）：
+
+```sh
+omarchy-rime-go            # 命令列直接執行
+# 或從應用程式啟動器（Super + Space）搜尋「Rime Console」
+```
+
+主控台視窗開啟時鍵盤焦點自動進輸入框，直接輸入即可看到組字、候選與上屏。
+
+**使用全域輸入法**（取代 fcitx5，負責所有程式的焦點）：
+
+```sh
+omarchy-rime-takeover      # 接管：停 fcitx5、啟用守護程式、寫 environment.d
+# 登出／重新登入後生效；列上出現 Rime 指示器與候選字小工具
+omarchy-rime-restore-fcitx5   # 只解除接管，交還 fcitx5
+omarchy-rime-uninstall        # 完整移除並恢復 fcitx5（見「移除」）
+```
+
+全域輸入法的所有操作跟 Omarchy 原生的 fcitx5 一致：`Ctrl+Space` 中英切換、
+列上小工具顯示「中／A」與候選字、`Super + I`／`Super + Shift + I` 切換方案、
+badge 右鍵開啟主控台、點候選字上屏、滾輪換頁。詳見下方「鍵盤操作」與「Quickshell」。
 
 ## Quickshell
 
@@ -223,6 +301,50 @@ omarchy-rime-go/
 ├── bin/{build,test,build-go,test-go,install}
 └── docs/
 ```
+
+## 常見問題
+
+### 輸入法沒反應／按鍵進不了欄位
+最常見是**還沒登出重登**。`takeover.sh` 寫的 `environment.d` 變數只對
+**新啟動**的程式生效，現有 session 的程式仍連著舊輸入法。登出再登入（或重啟
+Hyprland session）後才完整接管。Wayland 程式不需要變數，但 X11／Xwayland 程式
+（GTK3、SDL 等）要靠 `XMODIFIERS`，只有新 session 才有。
+
+### 切換方案後列上指示器沒更新
+列上指示器透過 fcitx D-Bus 讀狀態。確認 `omarchy-rime.service` 正在執行且
+已取得輸入法席位：`systemctl --user status omarchy-rime.service`。若 fcitx5
+還活著並佔住席位，指示器會顯示 fcitx5 的舊狀態——先確認 `takeover.sh` 已執行、
+fcitx5 已被 mask（`systemctl --user list-units | grep fcitx5`）。
+
+### 守護程式啟動失敗：使用者詞典被鎖
+兩個 `librime` 行程不能共用同一份 userdb。若同時開了主控台與守護程式且用了
+同一個使用者目錄，會報 `resource temporarily unavailable`／LOCK 錯誤。
+主控台（`~/.local/share/omarchy-rime-go/rime`）與守護程式
+（`~/.local/share/omarchy-rime/rime`）**必須分開**。也確認沒有第二個守護程式實例
+（單一實例鎖會拒絕）。
+
+### 主控台啟動即退出、無視窗
+通常是 QML 載入失敗。用
+`QT_QPA_PLATFORM=offscreen ./build/omarchy-rime-go` 看輸出，或查
+`journalctl --user -u ...`。常見原因：Qt 版本太舊不支援某個屬性（例如
+`clearButtonEnabled` 需要 Qt 6.14+）、`resources.qrc` 少了某個 `.qml`／`.json`。
+修改 QML 後務必實際啟動，不能只看編譯成功。
+
+### 按 Ctrl+Space 切不進 ASCII ／切不回中文
+兩個後端的 ASCII 狀態共用同一個 Rime session，一律從引擎讀
+`Engine.ToggleASCII()`，不要各自快取。若 ASCII 模式殘留內聯文字，是後端
+`applyContext` 未在 composition 清空時清除內聯——更新到含內聯修正的版本。
+
+### `omarchy restart xcompose` 失敗
+接管期間 fcitx5 unit 被 mask，Omarchy 的該命令最後一步 `start fcitx5` 會失敗。
+改用 `omarchy-rime-restart-xcompose`（會自動重啟目前真正在管的輸入法）。
+移除（`uninstall.sh`）後 fcitx5 恢復，`omarchy restart xcompose` 回到正常。
+
+### 移除後 fcitx5 還是沒接管
+`uninstall.sh` 會停用 `omarchy-rime.service` 並 unmask fcitx5。若還是沒有，
+手動確認：`systemctl --user is-active omarchy-fcitx5.service`，以及
+`~/.config/environment.d/90-omarchy-rime.conf` 已刪除。fcitx5 的 unit 是
+`Restart=always`，unmask 後應自動回來；最後一步仍是登出重登。
 
 ## 授權
 
