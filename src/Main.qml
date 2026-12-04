@@ -384,16 +384,93 @@ ApplicationWindow {
                     }
                     ToolTip.text: qsTr("Font family for bar candidates")
 
-                    // The first model entry is the empty string ("theme
-                    // default"); label it instead of rendering a blank row.
-                    delegate: ItemDelegate {
-                        id: fontDelegate
-                        required property var model
-                        required property int index
-                        width: ListView.view ? ListView.view.width : fontFamilyCombo.width
-                        text: model.modelData === "" ? qsTr("Theme font (auto)") : model.modelData
-                        highlighted: fontFamilyCombo.highlightedIndex === index
-                        hoverEnabled: fontFamilyCombo.hoverEnabled
+                    // Search text for the popup's filter box.  Empty means show all fonts.
+                    property string fontFilter: ""
+                    // The list shown in the popup; the "theme default" row stays on top.
+                    property var filteredFontModel: [""]
+
+                    function refreshFilteredFontModel() {
+                        var all = [""].concat(backend.fontFamilies)
+                        var f = fontFilter.trim().toLowerCase()
+                        var out = [""]
+                        if (f !== "") {
+                            for (var i = 1; i < all.length; i++) {
+                                if (all[i].toLowerCase().indexOf(f) !== -1) out.push(all[i])
+                            }
+                        } else {
+                            out = all.slice()
+                        }
+                        filteredFontModel = out
+                    }
+                    onFontFilterChanged: refreshFilteredFontModel()
+
+                    // Custom popup: a filter field on top of a list that always
+                    // shows its vertical scrollbar, so long font lists are easy
+                    // to scan without scrolling through every entry.
+                    popup: Popup {
+                        id: fontPopup
+                        y: fontFamilyCombo.height + 2
+                        x: 0
+                        width: Math.max(fontFamilyCombo.width + 40, 300)
+                        height: Math.min(360, fontFamilyCombo.height + 120)
+                        padding: 0
+                        focus: true
+                        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+                        onOpened: {
+                            fontFilterField.text = fontFamilyCombo.fontFilter
+                            fontFilterField.forceActiveFocus()
+                        }
+
+                        contentItem: ColumnLayout {
+                            id: fontPopupContent
+                            spacing: 0
+
+                            TextField {
+                                id: fontFilterField
+                                Layout.fillWidth: true
+                                Layout.margins: 6
+                                Layout.bottomMargin: 4
+                                placeholderText: qsTr("Filter fonts…")
+                                clearButtonEnabled: true
+                                onTextChanged: fontFamilyCombo.fontFilter = text
+                            }
+
+                            ListView {
+                                id: fontList
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                clip: true
+                                focus: true
+                                model: fontFamilyCombo.filteredFontModel
+                                currentIndex: fontFamilyCombo.highlightedIndex
+                                // Always-on scrollbar: the user asked for a
+                                // permanent scrollbar instead of scrolling the
+                                // wheel through a long list of fonts.
+                                ScrollBar.vertical: ScrollBar {
+                                    policy: ScrollBar.AlwaysOn
+                                }
+
+                                delegate: ItemDelegate {
+                                    id: fontListDelegate
+                                    required property var modelData
+                                    required property int index
+                                    width: fontList.width
+                                    text: modelData === "" ? qsTr("Theme font (auto)") : modelData
+                                    highlighted: fontList.currentIndex === index
+                                    onClicked: {
+                                        var val = modelData // "" or a font family
+                                        fontFamilyCombo.fontFilter = "" // reset the filter after picking
+                                        // Map back to the index in the full model.
+                                        var fullIdx = fontFamilyCombo.model.indexOf(val)
+                                        fontFamilyCombo.currentIndex = fullIdx < 0 ? 0 : fullIdx
+                                        backend.setBarFontFamily(val)
+                                        fontFamilyCombo.accepted()
+                                        fontPopup.close()
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
