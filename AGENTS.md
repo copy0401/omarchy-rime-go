@@ -217,7 +217,7 @@ omarchy-rime-go/
       改主控台的 `default.yaml` 後列上方案清單立即改變
 - [x] `omarchy-rime --redeploy` 會讓守護程式重新部署；移除方案後列上清單與 session 立即更新
 - [x] 候選字固定顯示在列上小工具（「中 │ 1 你好  2 妳好…」），即時鍵入即時更新
-- [x] 列上高亮：被選中的候選字用主題強調色＋底線（不用粗體），顯示方案的選字標籤
+- [x] 列上高亮：被選中的候選字用**黑色**＋底線（不用粗體），顯示方案的選字標籤
       （`alternative_select_keys` 時為 a s d f…）與 `‹N›` 換頁指示
 - [x] `omarchy-rime --select <n>` 點擊候選直接上屏、`--page next|back` 滾輪換頁
       （沒有組字時 `--page` 是 no-op）

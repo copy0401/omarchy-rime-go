@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // Bar widget for the omarchy-rime daemon.
@@ -60,8 +61,9 @@ BarWidget {
   readonly property int textFontSize: fontSize > 0 ? fontSize : Style.font.caption
 
   // The bar paints dark text on a light background (and the reverse in the
-  // dark theme); the marked candidate takes the theme accent so it stands
-  // out without hard-coding colours.
+  // dark theme).  The marked candidate's text is painted black so it stands
+  // out regardless of the theme; its selection label keeps the theme accent
+  // so the selection still reads as "selected".  The underline marks it too.
   readonly property color baseColor: bar && bar.barForeground ? bar.barForeground : Commons.Color.foreground
   readonly property color mutedColor: Commons.Color.muted
   readonly property color markColor: Commons.Color.accent
@@ -212,9 +214,10 @@ BarWidget {
           x: labelText.width + 3
           y: (candidateDelegate.height - height) / 2
           text: candidateDelegate.modelData
-          // The selected candidate is underlined in the accent colour; it
-          // keeps the normal weight so the bar does not start to wobble.
-          color: candidateDelegate.marked ? root.markColor : root.baseColor
+          // The selected candidate is underlined and painted black so it
+          // stands out on the bar regardless of the theme; it keeps the
+          // normal weight so the bar does not start to wobble.
+          color: candidateDelegate.marked ? "#000000" : root.baseColor
           font.family: root.textFontFamily
           font.pixelSize: root.textFontSize
           font.underline: candidateDelegate.marked
