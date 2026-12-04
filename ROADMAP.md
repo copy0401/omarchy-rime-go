@@ -21,9 +21,8 @@
 - [x] Wayland `input-method-v2` + virtual keyboard。
 - [x] X11 XIM（GTK3 preedit、feedback、caret、上屏）。
 - [x] 未消耗按鍵轉發、Ctrl+Space 切換並清除組字。
-- [x] ~~長按 Backspace 重複~~（已停用）：合成 repeat 在 commit 前後仍發鍵，
-      剛輸入的字馬上被刪；`set_repeat_consumed` 一律傳 0，長按一次只刪一碼，
-      C 層機制保留待日後以 flag 恢復。
+- [x] 長按重複：被 Rime 消耗的鍵（Backspace、方向鍵）由 C 層合成計時器重複；
+      commit 或組字清空時 `disarm_repeat()`，避免合成鍵在 commit 前後誤刪剛輸入的字。
 - [x] 單一實例鎖、席位被搶時退避重試與錯誤狀態。
 - [x] fcitx 相容 D-Bus controller，Omarchy 原生鍵盤小工具與 Super+I 可用。
 - [x] `takeover.sh`／`restore-fcitx5.sh`，處理 fcitx5 自動重啟與 XDG autostart。
@@ -140,8 +139,7 @@
    反查）；部署官方 rime-bopomofo + terra_pinyin 到用戶目錄，需說明選字習慣改變。
 5. **bar 候選右鍵刪詞**：`delete_candidate_on_current_page` API。
 6. **custom_phrase 管理**：主控台編輯自定義短語（user_dict）＋重新部署。
-7. **用戶詞典查看／清理**（主控台）；**status_hint**（光標處顯示中英）；**合成
-   repeat 以 flag 恢復**。
+7. **用戶詞典查看／清理**（主控台）；**status_hint**（光標處顯示中英）。
 - [ ] X11 與 Wayland 的按鍵／修飾鍵行為共用測試案例。
 - [ ] 視實際需求增加列上外觀選項，但不引入浮動候選視窗。
 

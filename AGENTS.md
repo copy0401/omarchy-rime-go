@@ -162,10 +162,12 @@ omarchy-rime-go/
     消耗鍵把候選清空且 preedit 非空時自動 `api_commit_composition`。
     重置點：TakeCommit 有內容、ClearComposition、CommitComposition、createSession。
 
-21. **合成 repeat 已停用**：Wayland grab 內 compositor 不重複被 Rime 消耗的鍵，
-    原本由 `set_repeat_consumed(keycode, 1)` 武裝 C 層計時器做長按連續刪除；實測
-    commit 前後計時器仍發合成鍵，剛輸入的字會被馬上刪掉。目前一律傳 0（按一次
-    刪一碼），`wayland_c.c` 的 repeat 機制保留，恢復時把消耗分支改回 1（或做成 flag）。
+21. **Wayland 合成 repeat**：Wayland grab 內 compositor 不重複被 Rime 消耗的鍵，
+    由 C 層計時器（`wayland_c.c` 的 `fire_repeat`）做長按重複，`handleKey` 在消耗分支
+    `set_repeat_consumed(key, 1)` 武裝。**commit 或組字清空時必須 `disarm_repeat()`**
+    （`applyContext` 的 TakeCommit 有內容與 preedit 為空兩分支都有）——不然計時器會在
+    commit 前後持續發合成鍵，剛輸入的字馬上被刪（早期實測即此 bug，曾一度整段停用）。
+    未消耗的鍵（轉發給客戶端）、修飾鍵、切換快捷、密碼欄位一律不武裝。
 
 22. **Wayland 連線中斷要重連**：`omarchy_im_poll` 回傳負值代表 Wayland 連線已斷（protocol
     error、compositor 重啟等）。`WaylandBackend.loop` 會呼叫 `reconnect()`：丟棄舊 `im`、
@@ -217,8 +219,10 @@ omarchy-rime-go/
       改主控台的 `default.yaml` 後列上方案清單立即改變
 - [x] `omarchy-rime --redeploy` 會讓守護程式重新部署；移除方案後列上清單與 session 立即更新
 - [x] 候選字固定顯示在列上小工具（「中 │ 1 你好  2 妳好…」），即時鍵入即時更新
-- [x] 列上高亮：被選中的候選字用**黑色**＋底線（不用粗體），顯示方案的選字標籤
-      （`alternative_select_keys` 時為 a s d f…）與 `‹N›` 換頁指示
+- [x] 候選字、選字標籤與頁數提示全部**黑色**；被選中的候選字加底線（不用粗體），
+      顯示方案的選字標籤（`alternative_select_keys` 時為 a s d f…）與 `‹N›` 換頁指示
+- [x] 長按 Backspace／方向鍵連續輸入：被消耗的鍵經 C 層合成計時器重複，
+      commit／組字清空後 `disarm_repeat()` 停止，不再誤刪剛輸入的字
 - [x] `omarchy-rime --select <n>` 點擊候選直接上屏、`--page next|back` 滾輪換頁
       （沒有組字時 `--page` 是 no-op）
 - [x] fcitx5 搶走席位或守護程式停止時小工具隱藏（`class: "error"`），恢復後重現
@@ -228,6 +232,8 @@ omarchy-rime-go/
       一般欄位恢復組字；組字中切到密碼欄位會丟棄組字
 - [x] 客戶端回報 `change_cause=other`（外部改動游標前後文字）時丟棄組字，
       切換視窗再回來不會殘留前一個欄位的組字
+- [x] 長按 Backspace／方向鍵連續刪除：被消耗的鍵重複發送，commit／組字清空後
+      `disarm_repeat()` 停止，不會誤刪剛輸入的字
 - [x] `omarchy-rime-restart-xcompose` 取代接管後的 `omarchy restart xcompose`
       （後者最後一步 start fcitx5 會因 unit 被 mask 而失敗）
 - [ ] 登出／重新登入後確認 X11 環境變數與列上狀態（environment.d 只對新 session 生效）

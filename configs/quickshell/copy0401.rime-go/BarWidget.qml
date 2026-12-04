@@ -60,12 +60,9 @@ BarWidget {
                                                             : (bar && bar.fontFamily ? bar.fontFamily : Style.font.family)
   readonly property int textFontSize: fontSize > 0 ? fontSize : Style.font.caption
 
-  // The bar paints dark text on a light background (and the reverse in the
-  // dark theme).  The marked candidate's text and its selection label are
-  // painted black so the whole selected entry stands out regardless of the
-  // theme; the underline marks it too.
-  readonly property color baseColor: bar && bar.barForeground ? bar.barForeground : Commons.Color.foreground
-  readonly property color mutedColor: Commons.Color.muted
+  // The candidates, their selection labels and the page marker are all
+  // painted black, on both the light and the dark theme.  The selected
+  // candidate is marked by its underline alone.
 
   readonly property string label: ascii ? "A" : "中"
 
@@ -203,9 +200,9 @@ BarWidget {
           x: 0
           y: (candidateDelegate.height - height) / 2
           text: candidateDelegate.mark
-          // The marked candidate's selection label is painted black too, so
-          // the whole selected entry reads in black; unmarked labels stay muted.
-          color: candidateDelegate.marked ? "#000000" : root.mutedColor
+          // The selection label is always black, whether marked or not; the
+          // marked one is additionally underlined with the candidate text.
+          color: "#000000"
           font.family: root.textFontFamily
           font.pixelSize: root.textFontSize
         }
@@ -215,10 +212,10 @@ BarWidget {
           x: labelText.width + 3
           y: (candidateDelegate.height - height) / 2
           text: candidateDelegate.modelData
-          // The selected candidate is underlined and painted black so it
-          // stands out on the bar regardless of the theme; it keeps the
-          // normal weight so the bar does not start to wobble.
-          color: candidateDelegate.marked ? "#000000" : root.baseColor
+          // Candidates are painted black; the marked one is underlined too,
+          // so it reads as selected.  Weight stays normal so the bar does
+          // not start to wobble.
+          color: "#000000"
           font.family: root.textFontFamily
           font.pixelSize: root.textFontSize
           font.underline: candidateDelegate.marked
@@ -236,7 +233,7 @@ BarWidget {
       visible: root.paging
       // Where you are in the candidate list: ‹1/2› with current and total pages.
       text: "‹" + root.page + "/" + root.totalPages + "›"
-      color: root.mutedColor
+      color: "#000000"
       font.family: root.textFontFamily
       font.pixelSize: root.textFontSize
       y: (button.height - height) / 2

@@ -46,6 +46,11 @@ int omarchy_im_flush(omarchy_rime_im *im);
  * handler). */
 void omarchy_im_set_repeat_consumed(omarchy_rime_im *im, uint32_t key, int consumed);
 
+/* Stop the in-flight synthetic repeat of the key being held.  Call when a
+ * composition is committed or cleared so the timer does not keep firing the
+ * held key (e.g. Backspace) into freshly committed text. */
+void omarchy_im_disarm_repeat(omarchy_rime_im *im);
+
 /* Whether a text input currently requested the input method. */
 int omarchy_im_is_active(const omarchy_rime_im *im);
 

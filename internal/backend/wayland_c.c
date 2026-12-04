@@ -457,6 +457,13 @@ void omarchy_im_set_repeat_consumed(omarchy_rime_im *im, uint32_t key, int consu
     im->repeat_armed = consumed ? 1 : 0;
 }
 
+/* Stop the synthetic repeat of the key being held. */
+void omarchy_im_disarm_repeat(omarchy_rime_im *im) {
+    if (!im)
+        return;
+    im->repeat_armed = 0;
+}
+
 static const struct zwp_input_method_keyboard_grab_v2_listener grab_listener = {
     .keymap = grab_keymap,
     .key = grab_key,

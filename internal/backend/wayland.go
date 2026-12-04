@@ -377,12 +377,12 @@ func (b *WaylandBackend) handleKey(serial, tm, keycode, state uint32) {
 
 	debugLog("key consumed, preedit=%q commit=%q\n", ctx.Composition.Preedit, ctx.Commit)
 	// The compositor does not repeat keys into a keyboard grab, so holding
-	// Backspace (and the arrows) used to repeat through the synthetic
-	// repeat timer below.  That timer kept firing around commits and
-	// freshly typed input was deleted right away, so the synthetic repeat
-	// is disabled for now: holding a key deletes one code per press.
-	// To bring repeat back, arm the timer here with set_repeat_consumed(1).
-	C.omarchy_im_set_repeat_consumed(b.im, C.uint32_t(keycode), 0)
+	// Backspace (and the arrows) has to repeat through the synthetic timer
+	// in the C layer.  Arm it here.  The timer is disarmed whenever a
+	// composition is committed or cleared (applyContext), so it does not
+	// keep deleting freshly committed text as it used to before the repeat
+	// was temporarily disabled.
+	C.omarchy_im_set_repeat_consumed(b.im, C.uint32_t(keycode), 1)
 	b.rememberSwallowed(keycode)
 	b.applyContext(ctx)
 }
@@ -441,6 +441,15 @@ func (b *WaylandBackend) applyContext(ctx *rime.Context) {
 
 	commit, err := b.engine.TakeCommit()
 	if err == nil && commit != "" {
+		// A composition was committed: stop the synthetic repeat of the key
+		// being held.  Without this the timer kept firing the held key (e.g.
+		// Backspace) into the freshly committed text and deleted it right
+		// away — the bug that first disabled repeat.  Disarm before sending
+		// the commit so no further synthetic press slips through.
+		if b.im != nil {
+			C.omarchy_im_disarm_repeat(b.im)
+		}
+
 		text := C.CString(commit)
 		C.omarchy_im_commit_text(b.im, text)
 		C.free(unsafe.Pointer(text))
@@ -473,6 +482,11 @@ func (b *WaylandBackend) applyContext(ctx *rime.Context) {
 	// non-empty value after Backspace empties the composition.  Using that
 	// stale value here would re-render leftover text instead of clearing it.
 	if ctx.Composition.Preedit == "" {
+		// The composition is gone; stop the synthetic repeat so the held key
+		// does not keep re-entering input or deleting the field.
+		if b.im != nil {
+			C.omarchy_im_disarm_repeat(b.im)
+		}
 		b.mu.Lock()
 		prev := b.havePreedit
 		b.havePreedit = false
