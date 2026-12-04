@@ -40,13 +40,16 @@ private slots:
         QCOMPARE(question.keysym, int('?'));
     }
 
-    void keymapLowercasesShiftedLetters()
+    void keymapKeepsShiftedLettersUppercase()
     {
-        // Rime matches pinyin on the lowercase keysym with Shift still set;
-        // an uppercase keysym would become raw Latin input.
+        // The Wayland/X11 backends hand librime the shifted keysym ('A')
+        // plus the Shift mask, and the console must match that behavior:
+        // bopomofo's alternative_select_keys (A-J) only matches the
+        // uppercase keysym, so lowercasing it would type the bopomofo
+        // letter instead of picking the candidate.
         const auto shifted = Keymap::fromQt(Qt::Key_A, "A", Qt::ShiftModifier);
         QVERIFY(shifted.valid);
-        QCOMPARE(shifted.keysym, int('a'));
+        QCOMPARE(shifted.keysym, int('A'));
         QVERIFY(shifted.mask & Keymap::ShiftMask);
     }
 

@@ -29,7 +29,9 @@ BarWidget {
   // The Rime console writes the font of this widget to a small JSON file:
   // the widget is a separate program and cannot read the console's settings.
   readonly property string settingsPath: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") || "") + "/.config") + "/omarchy-rime-go/bar.json"
-  readonly property var barSettings: ({})
+  // Non-readonly so readSettings() can replace it; reassigning a property var
+  // re-evaluates the fontFamily/fontSize bindings below.
+  property var barSettings: ({})
   readonly property string fontFamily: String(barSettings.fontFamily || "")
   readonly property int fontSize: Number(barSettings.fontSize || 0)
   readonly property string preedit: String(input.preedit || "")
@@ -174,10 +176,6 @@ BarWidget {
       // delta > 0 means scroll down -> back page
       onWheelMoved: delta => root.turnPage(delta > 0)
     }
-
-    // The typed code (preedit) is deliberately not shown: it lives in the
-    // text field the user is typing in, repeating it on the bar would only
-    // double it.
 
     Repeater {
       // An integer model makes modelData the index; hand the Repeater the

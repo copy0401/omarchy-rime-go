@@ -43,6 +43,7 @@ Backend::Backend(QObject *parent) : QObject(parent) {
     QSettings settings;
     m_barFontFamily = settings.value("barFontFamily", "").toString();
     m_barFontSize = settings.value("barFontSize", 0).toInt();
+    m_inlineMode = settings.value("inlineMode", "composition").toString();
     m_fontFamilies.clear();
     const QStringList families = QFontDatabase::families();
     for (const QString &family : families)
@@ -342,6 +343,38 @@ void Backend::setBarFontSize(int size) {
     QSettings().setValue("barFontSize", size);
     writeBarSettings();
     emit stateChanged();
+}
+
+// The inline display mode controls what the focused text field shows while
+// composing: off, the raw input code (composition) or the converted text
+// preview.  The console persists the choice and asks the running daemon to
+// switch right away; the daemon stores it in its own config file.
+void Backend::setInlineMode(const QString &mode) {
+    if (mode == m_inlineMode)
+        return;
+    setInlineModeValue(mode);
+    emit stateChanged();
+}
+
+void Backend::setInlineModeValue(const QString &mode) {
+    if (mode != QStringLiteral("off") && mode != QStringLiteral("composition")
+        && mode != QStringLiteral("preview"))
+        return;
+    m_inlineMode = mode;
+    QSettings().setValue("inlineMode", mode);
+
+    // Ask the running daemon to switch immediately (it persists the mode in
+    // its own config file and applies it to both backends).
+    QString program = QStandardPaths::findExecutable(QStringLiteral("omarchy-rime"));
+    if (program.isEmpty()) {
+        const QString sibling = QCoreApplication::applicationDirPath()
+                              + QStringLiteral("/omarchy-rime");
+        if (QFileInfo::exists(sibling))
+            program = sibling;
+    }
+    if (!program.isEmpty()) {
+        QProcess::startDetached(program, {QStringLiteral("--set-inline"), mode});
+    }
 }
 
 void Backend::resetBarFont() {

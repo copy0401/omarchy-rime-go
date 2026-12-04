@@ -41,6 +41,9 @@ type State struct {
 	TotalPages   int      `json:"totalPages,omitempty"`
 	Schema       string   `json:"schema,omitempty"`
 	ASCII        bool     `json:"ascii,omitempty"`
+	// Inline reports whether the typed preedit is shown inline in the focused
+	// client.  When it is false the bar widget shows the preedit itself.
+	Inline       bool     `json:"inline,omitempty"`
 }
 
 // Menu carries the candidate page the widget renders.
@@ -110,7 +113,7 @@ func (w *Writer) Write(state State) error {
 // BuildState creates a State from the current Rime context.  menu carries the
 // candidate page: its Highlight is the 0-based index of the candidate the
 // engine has selected on the current page.
-func BuildState(ready bool, asciiMode bool, preedit string, menu Menu, schemaName string) State {
+func BuildState(ready bool, asciiMode bool, preedit string, menu Menu, schemaName string, inline bool) State {
 	state := State{
 		Preedit:      preedit,
 		Candidates:   menu.Candidates,
@@ -119,6 +122,7 @@ func BuildState(ready bool, asciiMode bool, preedit string, menu Menu, schemaNam
 		PageSize:     menu.PageSize,
 		Schema:       schemaName,
 		ASCII:        asciiMode,
+		Inline:       inline,
 	}
 
 	if menu.Highlight >= len(menu.Candidates) {

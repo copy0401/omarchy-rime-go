@@ -40,6 +40,11 @@
   - `--page next|back` 翻候選頁並結束（列上滾輪換頁使用；沒有組字時是 no-op）
   - `--wayland` / `--x11` 啟用或停用個別後端
   - `--foreground` 前景執行（預設為守護程式模式）
+  - `--no-inline` 不把組字（preedit）內聯顯示在聚焦客戶端（等同 `--set-inline off`）。
+  - `--set-inline <mode>` 切換執行中守護程式的內聯顯示模式並持久化後結束：
+    `off`（不顯示，省 input-method 往返延遲）、`composition`（顯示原始輸入碼，默認）、
+    `preview`（顯示轉換預覽，對齊 ibus-rime 的 preedit_style）。守護程式存於
+    `~/.config/omarchy-rime-go/config.json`，主控台的內聯顯示下拉選單即走此路徑。
 - 診斷：`OMARCHY_RIME_DEBUG=1` 會印出按鍵、組字與 XIM 訊息
 
 ## 架構總覽
@@ -131,6 +136,37 @@ omarchy-rime-go/
    manifest id 維持 `org.omarchy.rime`（bar layout 不變），安裝時刪除其他
    `org.omarchy.rime*` 舊目錄。
 
+17. **被 Rime 消耗的按鍵以 keycode 追蹤 release**：`swallowedKeys`（`internal/backend/swallow.go`）
+    是 `map[uint32]struct{}` 集合，兩個後端都以**硬體 keycode** 記錄／匹配。X11 後端不能用
+    keysym——它隨 Shift 等修飾鍵狀態變化（按 Shift+a、先鬆 Shift，release 的 keysym 會變成
+    `a` 而非 `A`），條目匹配不上就會把沒有配對 press 的 release 轉發給客戶端。
+
+18. **修飾鍵 mask 直傳 librime，唯 Super 需換位**：librime 的 `RimeModifier`
+    （key_table.h）採 X11 位序——Shift 1<<0、Lock 1<<1、Control 1<<2、Alt/Mod1 1<<3、
+    Mod4 1<<6，所以兩個後端產生的 X mask 可直傳 `RimeProcessKey`。例外是 Super：
+    librime 的 `KeyEvent::super()` 與綁定語法 "Super+…" 用 `kSuperMask`（1<<26）而非
+    X 的 Mod4（1<<6），不換位的話 Super+字母會被 speller 當普通字母吃進組字，
+    系統快捷鍵到不了客戶端。`internal/rime` 的 `translateXMask()` 負責換位，
+    `MaskRelease` 也是 librime 的 1<<30（不是 X 的 1<<31）。
+
+19. **keysym 原樣傳給 Rime，不可轉小寫**：xkb 對 Shift+a 回報大寫 keysym 'A'，兩個
+    後端原樣（'A'＋Shift mask）傳 `RimeProcessKey`。注音的
+    `alternative_select_keys: ABCDEFGHIJ` 只匹配大寫 keysym——Shift+a 選第一個候選；
+    若降級成 'a'+Shift 會輸入注音 ㄇ。拼音方案收到 'A' 會開 uppercase recognizer
+    （與實體鍵盤行為一致）。主控台 `src/keymap.cpp` 已對齊此行為；
+    早期把大寫轉小寫的 `NormalizeKeysym` 已刪除，勿再加回。
+
+20. **選字鍵確認後立即上屏**：select key（數字或 `alternative_select_keys`）會把候選
+    清空、把選中的文字留在組字裡等下一鍵——注音下下一碼會直接黏在後面
+    （「人啊ㄖ」看起來像多了一碼）。`Engine.ProcessKey` 記住 `hadCandidates`，
+    消耗鍵把候選清空且 preedit 非空時自動 `api_commit_composition`。
+    重置點：TakeCommit 有內容、ClearComposition、CommitComposition、createSession。
+
+21. **合成 repeat 已停用**：Wayland grab 內 compositor 不重複被 Rime 消耗的鍵，
+    原本由 `set_repeat_consumed(keycode, 1)` 武裝 C 層計時器做長按連續刪除；實測
+    commit 前後計時器仍發合成鍵，剛輸入的字會被馬上刪掉。目前一律傳 0（按一次
+    刪一碼），`wayland_c.c` 的 repeat 機制保留，恢復時把消耗分支改回 1（或做成 flag）。
+
 ## 給 Agent 的工作規範
 
 0. **QML 修改先過語法檢查**：`./bin/build` 會先跑 `scripts/check-qml.sh`。QML 文件只能有一個根物件；不要把多個 `Component`／`Item` 放在 `ApplicationWindow` 後面。自訂元件應拆成獨立 `.qml` 檔並加入 `resources.qrc`。修改後必須實際啟動主控台，不能只看編譯成功。
@@ -160,15 +196,18 @@ omarchy-rime-go/
 - [x] 週期性同步使用者資料後仍可正常輸入（librime 同步會摧毀 session）
 - [x] `org.fcitx.Fcitx5` D-Bus controller 可被 `indicator.py` 讀取（methods / current / label）
 - [x] `omarchy-input-method cycle`（Super + I）可切換 Rime 方案，狀態檔同步更新
-- [x] Quickshell bar widget 在組字時顯示「中 ni hao  你好」與候選字提示
+- [x] Quickshell bar widget 組字時顯示中／英徽章與候選字（不顯示組字碼）
 - [x] `omarchy-rime --redeploy --from <主控台目錄>` 會同步設定檔並重新部署；
       改主控台的 `default.yaml` 後列上方案清單立即改變
 - [x] `omarchy-rime --redeploy` 會讓守護程式重新部署；移除方案後列上清單與 session 立即更新
-- [x] 候選字固定顯示在列上小工具（「中 ni hao │ 1 你好  2 妳好…」），即時鍵入即時更新
+- [x] 候選字固定顯示在列上小工具（「中 │ 1 你好  2 妳好…」），即時鍵入即時更新
 - [x] 列上高亮：被選中的候選字用主題強調色＋底線（不用粗體），顯示方案的選字標籤
       （`alternative_select_keys` 時為 a s d f…）與 `‹N›` 換頁指示
 - [x] `omarchy-rime --select <n>` 點擊候選直接上屏、`--page next|back` 滾輪換頁
       （沒有組字時 `--page` 是 no-op）
 - [x] fcitx5 搶走席位或守護程式停止時小工具隱藏（`class: "error"`），恢復後重現
 - [x] `takeover.sh` mask fcitx5 後，fcitx5 不再每兩秒重啟搶席位
+- [x] `--no-inline` 關閉內聯後，preedit 不再送給客戶端；列上小工具只顯示中／英狀態與候選字
+- [x] `omarchy-rime-restart-xcompose` 取代接管後的 `omarchy restart xcompose`
+      （後者最後一步 start fcitx5 會因 unit 被 mask 而失敗）
 - [ ] 登出／重新登入後確認 X11 環境變數與列上狀態（environment.d 只對新 session 生效）

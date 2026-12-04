@@ -16,6 +16,7 @@ import (
 	"sync"
 	"unsafe"
 
+	"github.com/omarchy/omarchy-rime-go/internal/inlinecfg"
 	"github.com/omarchy/omarchy-rime-go/internal/rime"
 )
 
@@ -40,6 +41,11 @@ type WaylandBackend struct {
 	schemaName    string
 	unavailable   bool
 	pendingCommit string
+
+	// inlineMode controls what the focused client sees as the preedit:
+	// off (nothing), composition (the raw input code) or preview (the
+	// converted text).  See internal/inlinecfg.
+	inlineMode string
 }
 
 // The protocol callbacks are plain C functions, so the backend instance is
@@ -263,9 +269,13 @@ func (b *WaylandBackend) handleKey(serial, tm, keycode, state uint32) {
 	}
 
 	debugLog("key consumed, preedit=%q commit=%q\n", ctx.Composition.Preedit, ctx.Commit)
-	// Rime consumed the key: holding it (Backspace, the arrows) has to
-	// repeat, the compositor does not repeat keys into a keyboard grab.
-	C.omarchy_im_set_repeat_consumed(b.im, C.uint32_t(keycode), 1)
+	// The compositor does not repeat keys into a keyboard grab, so holding
+	// Backspace (and the arrows) used to repeat through the synthetic
+	// repeat timer below.  That timer kept firing around commits and
+	// freshly typed input was deleted right away, so the synthetic repeat
+	// is disabled for now: holding a key deletes one code per press.
+	// To bring repeat back, arm the timer here with set_repeat_consumed(1).
+	C.omarchy_im_set_repeat_consumed(b.im, C.uint32_t(keycode), 0)
 	b.rememberSwallowed(keycode)
 	b.applyContext(ctx)
 }
@@ -293,10 +303,27 @@ func (b *WaylandBackend) rememberSwallowed(keycode uint32) {
 
 // applyContext sends the preedit and the committed text of the Rime
 // session to the focused client.
+//
+// The inline mode decides what the client sees as the preedit:
+//   - off:         nothing (the bar widget is the only feedback), which
+//                  skips the input-method round-trip entirely
+//   - composition: the raw input code (bopomofo glyphs)
+//   - preview:     the converted text preview
 func (b *WaylandBackend) applyContext(ctx *rime.Context) {
 	if ctx == nil {
 		return
 	}
+
+	// Force inline mode from config to ensure we always use the current setting,
+	// even if SetInlineMode was just called.
+	mode := inlinecfg.Off
+	b.mu.Lock()
+	if b.inlineMode == "" {
+		mode = inlinecfg.Composition
+	} else {
+		mode = b.inlineMode
+	}
+	b.mu.Unlock()
 
 	commit, err := b.engine.TakeCommit()
 	if err == nil && commit != "" {
@@ -309,7 +336,7 @@ func (b *WaylandBackend) applyContext(ctx *rime.Context) {
 		b.havePreedit = false
 		b.mu.Unlock()
 
-		if havePreedit {
+		if havePreedit && mode != inlinecfg.Off {
 			empty := C.CString("")
 			C.omarchy_im_set_preedit(b.im, empty, 0, 0)
 			C.free(unsafe.Pointer(empty))
@@ -318,13 +345,43 @@ func (b *WaylandBackend) applyContext(ctx *rime.Context) {
 	}
 
 	preedit := ctx.Composition.Preedit
-	if preedit == "" {
+	if mode == inlinecfg.Preview && ctx.Commit != "" {
+		preedit = ctx.Commit
+	}
+
+	// The composition is empty: the focused client must not show any
+	// leftover preedit or preview text, regardless of the mode.  Send an
+	// explicit empty preedit whenever we previously showed something, or
+	// whenever the mode would render text, to force a client-side refresh.
+	//
+	// We use the *composition* preedit to decide emptiness, not the
+	// rendered preview, because in Preview mode ctx.Commit can keep a stale
+	// non-empty value after Backspace empties the composition.  Using that
+	// stale value here would re-render leftover text instead of clearing it.
+	if ctx.Composition.Preedit == "" {
 		b.mu.Lock()
-		havePreedit := b.havePreedit
+		prev := b.havePreedit
 		b.havePreedit = false
 		b.mu.Unlock()
 
-		if havePreedit {
+		if prev || mode != inlinecfg.Off {
+			empty := C.CString("")
+			C.omarchy_im_set_preedit(b.im, empty, 0, 0)
+			C.free(unsafe.Pointer(empty))
+		}
+		return
+	}
+
+	// Mode is Off with a non-empty composition: the preedit lives only on
+	// the bar widget, the client must not see it.  If we previously showed
+	// inline text, clear it now.
+	if mode == inlinecfg.Off {
+		b.mu.Lock()
+		prev := b.havePreedit
+		b.havePreedit = false
+		b.mu.Unlock()
+
+		if prev {
 			empty := C.CString("")
 			C.omarchy_im_set_preedit(b.im, empty, 0, 0)
 			C.free(unsafe.Pointer(empty))
@@ -342,6 +399,26 @@ func (b *WaylandBackend) applyContext(ctx *rime.Context) {
 	b.mu.Unlock()
 }
 
+// inlineMode reports what the focused client sees as the preedit.
+//
+// SetInlineMode selects what the focused client sees as the preedit
+// (inlinecfg.Off, Composition or Preview).
+func (b *WaylandBackend) SetInlineMode(mode string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.inlineMode = inlinecfg.Normalize(mode)
+}
+
+// SetInline enables or disables the inline preedit in the focused client.
+// Kept for the --no-inline flag; SetInlineMode is the general form.
+func (b *WaylandBackend) SetInline(enabled bool) {
+	if enabled {
+		b.SetInlineMode(inlinecfg.Composition)
+	} else {
+		b.SetInlineMode(inlinecfg.Off)
+	}
+}
+
 // toggleASCII switches between the Chinese and the ASCII mode.
 func (b *WaylandBackend) toggleASCII() {
 	ascii, err := b.engine.ToggleASCII()
@@ -352,7 +429,11 @@ func (b *WaylandBackend) toggleASCII() {
 
 	if ascii {
 		log.Println("Wayland: ASCII mode")
-		// Clear the composition when entering ASCII mode.
+		// Clear the composition when entering ASCII mode.  Clearing the
+		// composition empties the inline preedit, and applyContext forces a
+		// client-side refresh so no leftover inline text remains.  The inline
+		// mode itself is left untouched so switching back to Chinese restores
+		// the previous behavior.
 		ctx, err := b.engine.ClearComposition()
 		if err != nil {
 			log.Printf("Wayland: clearing composition failed: %v", err)

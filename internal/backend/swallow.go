@@ -7,6 +7,11 @@ package backend
 // More than one key can be held at a time (for example while typing with
 // Backspace held down), so a single remembered key is not sufficient.  The
 // caller serializes access with the backend's mutex.
+//
+// Both backends track keys by hardware keycode.  The X11 backend must not
+// use the keysym: it depends on the modifiers held at the time of the
+// event, so the release of a shifted key can arrive as a different keysym
+// and the entry would never match.
 type swallowedKeys struct {
 	keys map[uint32]struct{}
 }

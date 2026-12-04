@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"github.com/omarchy/omarchy-rime-go/internal/inlinecfg"
 	"github.com/omarchy/omarchy-rime-go/internal/rime"
 )
 
@@ -43,6 +44,10 @@ type X11Backend struct {
 	swallowed     swallowedKeys
 	schemaName    string
 	pendingCommit string
+
+	// inlineMode controls what the focused client sees as the preedit:
+	// off, composition (the raw input code) or preview.  See internal/inlinecfg.
+	inlineMode string
 }
 
 // The protocol callbacks are plain C functions, so the backend instance is
@@ -186,12 +191,18 @@ func (b *X11Backend) IsAvailable() bool {
 }
 
 // handleKey processes one key event of the XIM client.
+//
+// Swallowed keys are tracked by keycode, not by keysym: the keysym of a
+// release depends on the modifiers still held (press Shift+a and let go of
+// Shift first, and the release arrives as a different keysym), which would
+// leave the remembered entry unmatched and forward a release without a
+// press.  The keycode is the hardware key and stable across modifiers.
 func (b *X11Backend) handleKey(sym, mask, keycode uint32, pressed bool) {
 	if !pressed {
 		// The release of a key that Rime consumed must not reach the
 		// client, otherwise the client would see an unmatched release.
 		b.mu.Lock()
-		drop := b.swallowed.consumeRelease(sym)
+		drop := b.swallowed.consumeRelease(keycode)
 		b.mu.Unlock()
 
 		if drop {
@@ -210,7 +221,7 @@ func (b *X11Backend) handleKey(sym, mask, keycode uint32, pressed bool) {
 
 	if IsToggleShortcut(sym, mask) {
 		b.toggleASCII()
-		b.rememberSwallowed(sym)
+		b.rememberSwallowed(keycode)
 		return
 	}
 
@@ -228,24 +239,39 @@ func (b *X11Backend) handleKey(sym, mask, keycode uint32, pressed bool) {
 	}
 
 	debugLog("X11 key consumed, preedit=%q commit=%q\n", ctx.Composition.Preedit, ctx.Commit)
-	b.rememberSwallowed(sym)
+	b.rememberSwallowed(keycode)
 	b.applyContext(ctx)
 }
 
-// rememberSwallowed remembers that the release of the key must not be
-// forwarded to the client.
-func (b *X11Backend) rememberSwallowed(sym uint32) {
+// rememberSwallowed remembers that the release of the key (by keycode) must
+// not be forwarded to the client.
+func (b *X11Backend) rememberSwallowed(keycode uint32) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.swallowed.remember(sym)
+	b.swallowed.remember(keycode)
 }
 
 // applyContext sends the preedit and the committed text of the Rime
 // session to the focused client.
+//
+// When the inline preedit is disabled the client only ever receives committed
+// text.  The typed preedit is rendered on the bar widget instead, so the
+// client round-trip (and its latency) is skipped for every keystroke.
 func (b *X11Backend) applyContext(ctx *rime.Context) {
 	if ctx == nil {
 		return
 	}
+
+	// Force inline mode from config to ensure we always use the current setting,
+	// even if SetInlineMode was just called.
+	mode := inlinecfg.Off
+	b.mu.Lock()
+	if b.inlineMode == "" {
+		mode = inlinecfg.Composition
+	} else {
+		mode = b.inlineMode
+	}
+	b.mu.Unlock()
 
 	commit, err := b.engine.TakeCommit()
 	if err == nil && commit != "" {
@@ -258,7 +284,7 @@ func (b *X11Backend) applyContext(ctx *rime.Context) {
 		b.havePreedit = false
 		b.mu.Unlock()
 
-		if havePreedit {
+		if havePreedit && mode != inlinecfg.Off {
 			empty := C.CString("")
 			C.omarchy_x11_set_preedit(b.x11, empty, 0)
 			C.free(unsafe.Pointer(empty))
@@ -267,13 +293,42 @@ func (b *X11Backend) applyContext(ctx *rime.Context) {
 	}
 
 	preedit := ctx.Composition.Preedit
-	if preedit == "" {
+	if mode == inlinecfg.Preview && ctx.Commit != "" {
+		preedit = ctx.Commit
+	}
+
+	// The composition is empty: the focused client must not show any leftover
+	// preedit or preview text, regardless of the mode.  Send an explicit empty
+	// preedit whenever we previously showed something, or whenever the mode
+	// would render text, to force a client-side refresh.
+	//
+	// We use the *composition* preedit to decide emptiness, not the rendered
+	// preview, because in Preview mode ctx.Commit can keep a stale non-empty
+	// value after Backspace empties the composition.
+	if ctx.Composition.Preedit == "" {
 		b.mu.Lock()
-		havePreedit := b.havePreedit
+		prev := b.havePreedit
 		b.havePreedit = false
 		b.mu.Unlock()
 
-		if havePreedit {
+		if prev || mode != inlinecfg.Off {
+			empty := C.CString("")
+			C.omarchy_x11_set_preedit(b.x11, empty, 0)
+			C.free(unsafe.Pointer(empty))
+		}
+		return
+	}
+
+	// Mode is Off with a non-empty composition: the preedit lives only on the
+	// bar widget, the client must not see it.  If we previously showed inline
+	// text, clear it now.
+	if mode == inlinecfg.Off {
+		b.mu.Lock()
+		prev := b.havePreedit
+		b.havePreedit = false
+		b.mu.Unlock()
+
+		if prev {
 			empty := C.CString("")
 			C.omarchy_x11_set_preedit(b.x11, empty, 0)
 			C.free(unsafe.Pointer(empty))
@@ -288,6 +343,24 @@ func (b *X11Backend) applyContext(ctx *rime.Context) {
 	b.mu.Lock()
 	b.havePreedit = true
 	b.mu.Unlock()
+}
+
+// SetInlineMode selects what the focused client sees as the preedit
+// (inlinecfg.Off, Composition or Preview).
+func (b *X11Backend) SetInlineMode(mode string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.inlineMode = inlinecfg.Normalize(mode)
+}
+
+// SetInline enables or disables the inline preedit in the focused client.
+// Kept for the --no-inline flag; SetInlineMode is the general form.
+func (b *X11Backend) SetInline(enabled bool) {
+	if enabled {
+		b.SetInlineMode(inlinecfg.Composition)
+	} else {
+		b.SetInlineMode(inlinecfg.Off)
+	}
 }
 
 // characterOffset converts a byte offset in a UTF-8 string into the number
@@ -323,7 +396,11 @@ func (b *X11Backend) toggleASCII() {
 
 	if ascii {
 		log.Println("X11: ASCII mode")
-		// Clear the composition when entering ASCII mode.
+		// Clear the composition when entering ASCII mode.  Clearing the
+		// composition empties the inline preedit, and applyContext forces a
+		// client-side refresh so no leftover inline text remains.  The inline
+		// mode itself is left untouched so switching back to Chinese restores
+		// the previous behavior.
 		ctx, err := b.engine.ClearComposition()
 		if err != nil {
 			log.Printf("X11: clearing composition failed: %v", err)
