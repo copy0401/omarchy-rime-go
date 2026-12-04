@@ -37,6 +37,9 @@ extern void omarchyGoUnavailable(void);
 extern void omarchyGoKey(uint32_t serial, uint32_t time, uint32_t key, uint32_t state);
 extern void omarchyGoModifiers(uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group);
 extern void omarchyGoError(const char *message);
+extern void omarchyGoSurroundingText(const char *text, uint32_t cursor, uint32_t anchor);
+extern void omarchyGoContentType(uint32_t hint, uint32_t purpose);
+extern void omarchyGoTextChangeCause(uint32_t cause);
 
 struct omarchy_rime_im {
     struct wl_display *display;
@@ -82,6 +85,28 @@ struct omarchy_rime_im {
     int active;
     int available;
     int have_keymap;
+
+    /* input-method-v2 context state.  surrounding_text, text_change_cause
+     * and content_type are double-buffered by the protocol: the events fill
+     * the pending fields and the next done event applies them.  The string
+     * is copied because the event buffer only lives for the callback. */
+    char *surrounding_text;
+    uint32_t surrounding_cursor;
+    uint32_t surrounding_anchor;
+    int has_surrounding;
+    char *pending_surrounding_text;
+    uint32_t pending_surrounding_cursor;
+    uint32_t pending_surrounding_anchor;
+    int surrounding_pending;
+
+    uint32_t content_hint;
+    uint32_t content_purpose;
+    uint32_t pending_content_hint;
+    uint32_t pending_content_purpose;
+    int content_type_pending;
+
+    uint32_t change_cause;
+    uint32_t pending_change_cause;
 
     /* Key repeat: input-method-v2 does not repeat keys itself, the grab is
      * told the rate and the delay and the input method does the repeating
@@ -129,6 +154,25 @@ static void im_activate(void *data, struct zwp_input_method_v2 *im) {
     omarchy_rime_im *self = data;
     self->active = 1;
     self->pending_activate = 1;
+
+    /* The context state belongs to the text input that is focused now.  The
+     * compositor only resends surrounding_text and content_type when they
+     * changed, so the previous field's values must not leak into this one.
+     * The defaults are an empty surrounding text and a normal content type. */
+    free(self->surrounding_text);
+    free(self->pending_surrounding_text);
+    self->surrounding_text = NULL;
+    self->pending_surrounding_text = NULL;
+    self->has_surrounding = 0;
+    self->surrounding_pending = 0;
+    self->content_hint = 0;
+    self->content_purpose = 0;
+    self->pending_content_hint = 0;
+    self->pending_content_purpose = 0;
+    self->content_type_pending = 0;
+    self->change_cause = 0;
+    self->pending_change_cause = 0;
+
     omarchyGoActivate();
 }
 
@@ -141,24 +185,78 @@ static void im_deactivate(void *data, struct zwp_input_method_v2 *im) {
 }
 
 static void im_surrounding_text(void *data, struct zwp_input_method_v2 *im, const char *text, uint32_t cursor, uint32_t anchor) {
-    (void)data;
     (void)im;
+    omarchy_rime_im *self = data;
+    if (!self)
+        return;
+
+    /* The event buffer only lives for the callback, so the text is copied
+     * into the pending state.  The next done event applies it. */
+    char *copy = text ? strdup(text) : NULL;
+    if (text && !copy)
+        return;
+
+    free(self->pending_surrounding_text);
+    self->pending_surrounding_text = copy;
+    self->pending_surrounding_cursor = cursor;
+    self->pending_surrounding_anchor = anchor;
+    self->surrounding_pending = 1;
 }
 
 static void im_text_change_cause(void *data, struct zwp_input_method_v2 *im, uint32_t cause) {
-    (void)data;
     (void)im;
+    omarchy_rime_im *self = data;
+    if (!self)
+        return;
+
+    self->pending_change_cause = cause;
 }
 
 static void im_content_type(void *data, struct zwp_input_method_v2 *im, uint32_t hint, uint32_t purpose) {
-    (void)data;
     (void)im;
+    omarchy_rime_im *self = data;
+    if (!self)
+        return;
+
+    self->pending_content_hint = hint;
+    self->pending_content_purpose = purpose;
+    self->content_type_pending = 1;
 }
 
 static void im_done(void *data, struct zwp_input_method_v2 *im) {
     (void)im;
     omarchy_rime_im *self = data;
     self->serial++;
+
+    /* surrounding_text, text_change_cause and content_type are double-buffered
+     * by the protocol: the events fill the pending state and done applies it.
+     * Only pass the values that were actually updated in this batch, except
+     * for the change cause which the compositor sends with every commit. */
+    if (self->surrounding_pending) {
+        free(self->surrounding_text);
+        self->surrounding_text = self->pending_surrounding_text;
+        self->pending_surrounding_text = NULL;
+        self->surrounding_cursor = self->pending_surrounding_cursor;
+        self->surrounding_anchor = self->pending_surrounding_anchor;
+        self->has_surrounding = self->surrounding_text != NULL;
+        self->surrounding_pending = 0;
+        omarchyGoSurroundingText(self->surrounding_text, self->surrounding_cursor, self->surrounding_anchor);
+    }
+
+    if (self->content_type_pending) {
+        self->content_hint = self->pending_content_hint;
+        self->content_purpose = self->pending_content_purpose;
+        self->content_type_pending = 0;
+        omarchyGoContentType(self->content_hint, self->content_purpose);
+    }
+
+    {
+        /* The cause returns to its initial value after a done event. */
+        uint32_t cause = self->pending_change_cause;
+        self->change_cause = cause;
+        self->pending_change_cause = 0;
+        omarchyGoTextChangeCause(cause);
+    }
 
     /* The state of the input method is applied with the done event, so the
      * keyboard grab follows the activation state. */
@@ -586,6 +684,9 @@ void omarchy_im_disconnect(omarchy_rime_im *self) {
 
     if (self->keymap_fd >= 0)
         close(self->keymap_fd);
+
+    free(self->surrounding_text);
+    free(self->pending_surrounding_text);
 
     if (self->display)
         wl_display_disconnect(self->display);

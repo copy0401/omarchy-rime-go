@@ -173,6 +173,16 @@ omarchy-rime-go/
     再以 0.5s→10s 指數退避重連；`b.im` 只在事件迴圈 goroutine 存取。不要改成直接
     `os.Exit`——前景模式（`--foreground`）會整個死掉，且會連帶中斷 XIM。
 
+23. **content_type / surrounding_text 是 double-buffered**：`input-method-v2` 的
+    `surrounding_text`、`content_type`、`text_change_cause` 事件只改 pending 狀態，
+    要到下一個 `done` 才生效（`wayland_c.c` 的 `im_done`），所以 C 側把 pending 與
+    現值分開存放，`text_change_cause` 套用後要歸零。`im_activate` 會清掉上一欄位的
+    context（compositor 只在值變動時重送，不清會把前一個欄位的密碼狀態帶進新欄位）。
+    `SensitiveContent()`（`wayland.go`）依 fcitx5 的規則判斷密碼欄位：`hidden_text`
+    hint 或 password／pin purpose；**只有 `sensitive_data` 不算**，因為它涵蓋仍可見的
+    欄位。命中時直接轉發按鍵、不送 preedit，並清掉組字。`change_cause == other`
+    代表客戶端自己的文字變了（GTK 在 enable／reset 時也送），此時丟棄組字。
+
 ## 給 Agent 的工作規範
 
 0. **QML 修改先過語法檢查**：`./bin/build` 會先跑 `scripts/check-qml.sh`。QML 文件只能有一個根物件；不要把多個 `Component`／`Item` 放在 `ApplicationWindow` 後面。自訂元件應拆成獨立 `.qml` 檔並加入 `resources.qrc`。修改後必須實際啟動主控台，不能只看編譯成功。
@@ -214,6 +224,10 @@ omarchy-rime-go/
 - [x] fcitx5 搶走席位或守護程式停止時小工具隱藏（`class: "error"`），恢復後重現
 - [x] `takeover.sh` mask fcitx5 後，fcitx5 不再每兩秒重啟搶席位
 - [x] `--no-inline` 關閉內聯後，preedit 不再送給客戶端；列上小工具只顯示中／英狀態與候選字
+- [x] 密碼欄位（`hidden_text`／password purpose）按鍵原樣轉發、不組字、preedit 不外洩；
+      一般欄位恢復組字；組字中切到密碼欄位會丟棄組字
+- [x] 客戶端回報 `change_cause=other`（外部改動游標前後文字）時丟棄組字，
+      切換視窗再回來不會殘留前一個欄位的組字
 - [x] `omarchy-rime-restart-xcompose` 取代接管後的 `omarchy restart xcompose`
       （後者最後一步 start fcitx5 會因 unit 被 mask 而失敗）
 - [ ] 登出／重新登入後確認 X11 環境變數與列上狀態（environment.d 只對新 session 生效）

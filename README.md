@@ -40,6 +40,10 @@
   因此 Wayland 與 X11 視窗不會互相搶按鍵。
 - Rime 消耗的按鍵會更新 preedit 或上屏；未消耗的按鍵會轉發回客戶端（Wayland 走虛擬鍵盤，X11 走 XIM）。
 - `Ctrl+Space` 在中文與 ASCII 模式之間切換，兩個後端共用同一個 Rime session，狀態一致。
+- 密碼與 PIN 欄位（`hidden_text` hint 或 password／pin purpose）不組字：按鍵原樣
+  送給欄位，不顯示 preedit，也不會把組字內容上屏。離開該欄位後自動恢復。
+- 客戶端回報游標前後文字被外部改變（`text_change_cause = other`）時，丟棄目前的組字，
+  不會把前一個欄位的組字殘留到新欄位。
 - XIM 伺服器名稱為 `omarchy-rime`，客戶端以 `XMODIFIERS=@im=omarchy-rime` 連線。
 - 同一時間只允許一個實例（`flock`），避免與 `librime` 爭用使用者詞典；
   若 `fcitx5` 還在執行，守護程式會等待 Wayland 席位，直到對方離開才自動接管。

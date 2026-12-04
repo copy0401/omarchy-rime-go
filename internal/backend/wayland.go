@@ -43,6 +43,24 @@ type WaylandBackend struct {
 	unavailable   bool
 	pendingCommit string
 
+	// sensitive is true while the focused client asked the input method not
+	// to compose (password and PIN fields).  Keys are forwarded verbatim to
+	// the client and no preedit or committed text is sent.
+	sensitive bool
+
+	// composing mirrors whether Rime currently has a composition.  It is
+	// used to clear the composition when the client reports an external
+	// change of its surrounding text.
+	composing bool
+
+	// surrounding mirrors the surrounding_text the client last reported and
+	// contentHint/contentPurpose the last content_type.  They are diagnostic
+	// today; the values are needed if delete_surrounding_text gets used for
+	// real editing support.
+	surrounding    string
+	contentHint    uint32
+	contentPurpose uint32
+
 	// inlineMode controls what the focused client sees as the preedit:
 	// off (nothing), composition (the raw input code) or preview (the
 	// converted text).  See internal/inlinecfg.
@@ -77,6 +95,32 @@ func getWaylandBackend() *WaylandBackend {
 	waylandBackendMu.Lock()
 	defer waylandBackendMu.Unlock()
 	return waylandBackend
+}
+
+// Content type values the input method receives from zwp_input_method_v2.
+// The input-method protocol reuses the zwp_text_input_v3 enums without
+// redefining them, so the values are spelled out here.
+const (
+	contentHintHiddenText  = 0x40
+	contentPurposePassword = 8
+	contentPurposePin      = 9
+
+	changeCauseInputMethod = 0
+	changeCauseOther       = 1
+)
+
+// SensitiveContent reports whether the focused field must not see composed
+// text: password and PIN fields, and fields that hide what is typed.
+//
+// This mirrors fcitx5, which disables the input method when CapabilityFlag
+// Password is set (the hidden_text hint or the password/pin purpose).  The
+// sensitive_data hint alone is deliberately not enough: it also covers fields
+// whose text stays visible.
+func SensitiveContent(hint, purpose uint32) bool {
+	if purpose == contentPurposePassword || purpose == contentPurposePin {
+		return true
+	}
+	return hint&contentHintHiddenText != 0
 }
 
 // NewWaylandBackend connects to the Wayland display and binds the input
@@ -158,6 +202,11 @@ func (b *WaylandBackend) reconnect() bool {
 	b.swallowed.reset()
 	b.unavailable = false
 	b.pendingCommit = ""
+	b.sensitive = false
+	b.composing = false
+	b.surrounding = ""
+	b.contentHint = 0
+	b.contentPurpose = 0
 	b.mu.Unlock()
 
 	delay := 500 * time.Millisecond
@@ -290,6 +339,19 @@ func (b *WaylandBackend) handleKey(serial, tm, keycode, state uint32) {
 		return
 	}
 
+	// Password and PIN fields must receive the keys verbatim: composing
+	// there would swallow the input until a candidate is picked, and the
+	// preedit would show what is supposed to stay hidden.
+	b.mu.Lock()
+	sensitive := b.sensitive
+	b.mu.Unlock()
+	if sensitive {
+		debugLog("key code=%d forwarded unchanged in a sensitive field\n", keycode)
+		C.omarchy_im_set_repeat_consumed(b.im, C.uint32_t(keycode), 0)
+		C.omarchy_im_forward_key(b.im, C.uint32_t(tm), C.uint32_t(keycode), C.uint32_t(state))
+		return
+	}
+
 	if IsToggleShortcut(sym, uint32(mask)) {
 		C.omarchy_im_set_repeat_consumed(b.im, C.uint32_t(keycode), 0)
 		b.toggleASCII()
@@ -351,7 +413,7 @@ func (b *WaylandBackend) rememberSwallowed(keycode uint32) {
 //
 // The inline mode decides what the client sees as the preedit:
 //   - off:         nothing (the bar widget is the only feedback), which
-//                  skips the input-method round-trip entirely
+//     skips the input-method round-trip entirely
 //   - composition: the raw input code (bopomofo glyphs)
 //   - preview:     the converted text preview
 func (b *WaylandBackend) applyContext(ctx *rime.Context) {
@@ -363,12 +425,19 @@ func (b *WaylandBackend) applyContext(ctx *rime.Context) {
 	// even if SetInlineMode was just called.
 	mode := inlinecfg.Off
 	b.mu.Lock()
+	b.composing = ctx.Composition.Preedit != ""
+	sensitive := b.sensitive
 	if b.inlineMode == "" {
 		mode = inlinecfg.Composition
 	} else {
 		mode = b.inlineMode
 	}
 	b.mu.Unlock()
+
+	// A password field must never display composed text, not even a preview.
+	if sensitive {
+		mode = inlinecfg.Off
+	}
 
 	commit, err := b.engine.TakeCommit()
 	if err == nil && commit != "" {
@@ -444,6 +513,71 @@ func (b *WaylandBackend) applyContext(ctx *rime.Context) {
 	b.mu.Unlock()
 }
 
+// onSurroundingText stores the surrounding text reported by the focused
+// client.  Rime does not edit the text around the cursor today, so the value
+// is only used for diagnostics; it is kept up to date because
+// delete_surrounding_text would need it.
+func (b *WaylandBackend) onSurroundingText(text string, cursor, anchor uint32) {
+	b.mu.Lock()
+	b.surrounding = text
+	b.mu.Unlock()
+	debugLog("surrounding text: %d bytes, cursor=%d anchor=%d\n", len(text), cursor, anchor)
+}
+
+// onContentType enables or disables composing for the focused field.
+func (b *WaylandBackend) onContentType(hint, purpose uint32) {
+	sensitive := SensitiveContent(hint, purpose)
+
+	b.mu.Lock()
+	changed := b.sensitive != sensitive
+	b.sensitive = sensitive
+	b.contentHint = hint
+	b.contentPurpose = purpose
+	b.mu.Unlock()
+
+	if !changed {
+		return
+	}
+
+	if sensitive {
+		log.Printf("Wayland: password field, composing disabled (hint=0x%x purpose=%d)", hint, purpose)
+		// Drop whatever was being composed: it must not be committed into
+		// this field and the preedit must disappear from it.
+		b.clearComposition()
+	} else {
+		debugLog("content type: composing enabled (hint=0x%x purpose=%d)\n", hint, purpose)
+	}
+}
+
+// onTextChangeCause clears the composition when the client reports that
+// something other than the input method changed the text around the cursor.
+// The protocol asks the input method to drop its preedit in that case; GTK
+// also reports it when the text input is enabled or reset.
+func (b *WaylandBackend) onTextChangeCause(cause uint32) {
+	if cause != changeCauseOther {
+		return
+	}
+	b.clearComposition()
+}
+
+// clearComposition discards the current composition without committing it.
+func (b *WaylandBackend) clearComposition() {
+	b.mu.Lock()
+	composing := b.composing
+	b.mu.Unlock()
+	if !composing {
+		return
+	}
+
+	ctx, err := b.engine.ClearComposition()
+	if err != nil {
+		log.Printf("Wayland: clearing the composition failed: %v", err)
+		return
+	}
+	debugLog("composition cleared\n")
+	b.applyContext(ctx)
+}
+
 // inlineMode reports what the focused client sees as the preedit.
 //
 // SetInlineMode selects what the focused client sees as the preedit
@@ -504,6 +638,13 @@ func omarchyGoActivate() {
 	b.active = true
 	wasUnavailable := b.unavailable
 	b.unavailable = false
+	// The content type and surrounding text belong to the text input that
+	// just got the focus.  The compositor only resends them when they
+	// changed, so start from the defaults.
+	b.sensitive = false
+	b.surrounding = ""
+	b.contentHint = 0
+	b.contentPurpose = 0
 	b.mu.Unlock()
 
 	if wasUnavailable {
@@ -535,6 +676,33 @@ func omarchyGoDeactivate() {
 
 //export omarchyGoDone
 func omarchyGoDone() {}
+
+//export omarchyGoSurroundingText
+func omarchyGoSurroundingText(text *C.char, cursor, anchor C.uint32_t) {
+	b := getWaylandBackend()
+	if b == nil {
+		return
+	}
+	b.onSurroundingText(C.GoString(text), uint32(cursor), uint32(anchor))
+}
+
+//export omarchyGoContentType
+func omarchyGoContentType(hint, purpose C.uint32_t) {
+	b := getWaylandBackend()
+	if b == nil {
+		return
+	}
+	b.onContentType(uint32(hint), uint32(purpose))
+}
+
+//export omarchyGoTextChangeCause
+func omarchyGoTextChangeCause(cause C.uint32_t) {
+	b := getWaylandBackend()
+	if b == nil {
+		return
+	}
+	b.onTextChangeCause(uint32(cause))
+}
 
 //export omarchyGoUnavailable
 func omarchyGoUnavailable() {
