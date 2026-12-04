@@ -43,26 +43,6 @@ ApplicationWindow {
 
             Item { Layout.fillWidth: true }
 
-            // Status badge (Chinese / ASCII)
-            Rectangle {
-                Layout.preferredWidth: 30
-                Layout.preferredHeight: 30
-                radius: 15
-                color: theme.accent
-                Text {
-                    anchors.centerIn: parent
-                    text: backend.asciiMode ? "A" : "中"
-                    color: theme.accentForeground
-                    font.pixelSize: 14
-                    font.weight: Font.DemiBold
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: backend.setAsciiMode(!backend.asciiMode)
-                }
-            }
-
             // Schema selector
             ComboBox {
                 id: schemaCombo
@@ -132,8 +112,42 @@ ApplicationWindow {
             }
         }
 
-        // ---------- Single-line test input field ----------
-        Rectangle {
+        // ---------- "中" ASCII toggle + test input field ----------
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+
+            // "中"/"A" ASCII mode toggle button (black text, white
+            // background, black border — matching the other console buttons).
+            Button {
+                id: asciiToggle
+                text: backend.asciiMode ? "A" : "中"
+                Layout.preferredWidth: 44
+                Layout.preferredHeight: 44
+                font.pixelSize: 16
+                font.weight: Font.DemiBold
+                contentItem: Text {
+                    text: parent.text
+                    color: "#000000"
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+                background: Rectangle {
+                    color: "#FFFFFF"
+                    border.width: 1
+                    border.color: "#000000"
+                    radius: 8
+                }
+                onClicked: backend.setAsciiMode(!backend.asciiMode)
+                ToolTip.visible: hovered
+                ToolTip.text: backend.asciiMode
+                    ? qsTr("Switch to Chinese mode")
+                    : qsTr("Switch to ASCII mode")
+                ToolTip.delay: 400
+            }
+
+            // ---------- Single-line test input field ----------
+            Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 44
             radius: 8
@@ -211,6 +225,7 @@ ApplicationWindow {
 
                 TapHandler { onTapped: inputField.forceActiveFocus() }
             }
+            }
         }
 
         // ---------- Candidates ----------
@@ -233,20 +248,6 @@ ApplicationWindow {
                     id: btnPrevPage
                     text: "‹"
                     enabled: backend.candidates.length > 0
-                    // Unified button look: black text on a white background
-                    // with a black border.
-                    contentItem: Text {
-                        text: parent.text
-                        color: "#000000"
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    background: Rectangle {
-                        color: "#FFFFFF"
-                        border.width: 1
-                        border.color: "#000000"
-                        radius: 4
-                    }
                     onClicked: { backend.previousPage(); inputField.forceActiveFocus() }
                 }
 
@@ -310,18 +311,6 @@ ApplicationWindow {
                     id: btnNextPage
                     text: "›"
                     enabled: backend.candidates.length > 0
-                    contentItem: Text {
-                        text: parent.text
-                        color: "#000000"
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    background: Rectangle {
-                        color: "#FFFFFF"
-                        border.width: 1
-                        border.color: "#000000"
-                        radius: 4
-                    }
                     onClicked: { backend.nextPage(); inputField.forceActiveFocus() }
                 }
 
@@ -385,7 +374,7 @@ ApplicationWindow {
                 spacing: 10
 
                 Text {
-                    text: qsTr("Bar font")
+                    text: qsTr("Inline style")
                     color: theme.muted
                     font.pixelSize: 11
                 }
@@ -413,6 +402,12 @@ ApplicationWindow {
                     ToolTip.text: qsTr("What the text field shows while composing: the input code, the converted preview, or nothing")
                     ToolTip.visible: hovered
                     ToolTip.delay: 400
+                }
+
+                Text {
+                    text: qsTr("Font settings")
+                    color: theme.muted
+                    font.pixelSize: 11
                 }
 
                 ComboBox {
