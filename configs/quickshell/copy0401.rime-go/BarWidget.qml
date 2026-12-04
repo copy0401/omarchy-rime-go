@@ -61,12 +61,11 @@ BarWidget {
   readonly property int textFontSize: fontSize > 0 ? fontSize : Style.font.caption
 
   // The bar paints dark text on a light background (and the reverse in the
-  // dark theme).  The marked candidate's text is painted black so it stands
-  // out regardless of the theme; its selection label keeps the theme accent
-  // so the selection still reads as "selected".  The underline marks it too.
+  // dark theme).  The marked candidate's text and its selection label are
+  // painted black so the whole selected entry stands out regardless of the
+  // theme; the underline marks it too.
   readonly property color baseColor: bar && bar.barForeground ? bar.barForeground : Commons.Color.foreground
   readonly property color mutedColor: Commons.Color.muted
-  readonly property color markColor: Commons.Color.accent
 
   readonly property string label: ascii ? "A" : "中"
 
@@ -204,7 +203,9 @@ BarWidget {
           x: 0
           y: (candidateDelegate.height - height) / 2
           text: candidateDelegate.mark
-          color: candidateDelegate.marked ? root.markColor : root.mutedColor
+          // The marked candidate's selection label is painted black too, so
+          // the whole selected entry reads in black; unmarked labels stay muted.
+          color: candidateDelegate.marked ? "#000000" : root.mutedColor
           font.family: root.textFontFamily
           font.pixelSize: root.textFontSize
         }
