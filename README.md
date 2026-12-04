@@ -100,6 +100,9 @@ omarchy-rime-uninstall
 ./scripts/uninstall.sh
 ```
 
+> 若小工具是從外掛市集安裝的（只有 widget、沒有守護程式），也可以只移除小工具：
+> `omarchy plugin remove copy0401.rime-go`。
+
 `uninstall.sh` 依序執行，**保證移除後 `fcitx5` 與 `omarchy xcompose` 恢復正常**：
 
 1. **恢復 fcitx5**：停用並移除 `omarchy-rime.service`（釋放 Wayland 輸入法席位）、
@@ -165,13 +168,75 @@ omarchy-rime-uninstall --purge
 
 ## 安裝
 
+這個 repo 同時提供兩種東西：
+
+| 元件 | 說明 |
+| --- | --- |
+| **`omarchy-rime` 守護程式** | 真正的全域輸入法（取代 `fcitx5`），負責所有程式的焦點與上屏 |
+| **Quickshell 列上小工具** | 把組字與候選字顯示在 Omarchy 的列上（外掛 id `copy0401.rime-go`） |
+
+外掛市集（`plugins.omarchy.org`）**只會安裝列上小工具，不會安裝 `omarchy-rime` 守護程式**。
+只有小工具、沒有守護程式時，狀態檔不會被寫入，小工具會保持隱藏，等於沒有輸入法。
+要完整使用，請照下面「完整安裝」的順序做。
+
+### 完整安裝：守護程式 + 列上小工具（建議）
+
+依序執行，**順序不能顛倒**：
+
 ```sh
+# 0. 取得原始碼
+git clone https://github.com/copy0401/omarchy-rime-go
+cd omarchy-rime-go
+
+# 1. 建置並安裝二進位與小工具檔案
+#    產出 omarchy-rime（守護程式）、omarchy-rime-go（主控台）與輔助腳本
 ./bin/install
+
+# 2. 接管輸入法
+#    停用 fcitx5、安裝並啟用 omarchy-rime.service、寫入 environment.d，
+#    並把列上小工具安裝到 ~/.config/omarchy/plugins 後啟用
+omarchy-rime-takeover
+
+# 3. 登出再重新登入
+#    environment.d 的 X11 變數只對新啟動的程式生效
 ```
 
-有免密碼 `sudo` 時會用 `pkgbuild/PKGBUILD` 以 `makepkg -fsi` 安裝；
-否則自動退回使用者安裝（`~/.local/bin`、`~/.local/share/applications`），
-一樣會出現在應用程式啟動器。
+`./bin/install` 有免密碼 `sudo` 時會用 `pkgbuild/PKGBUILD` 以 `makepkg -fsi` 安裝到
+`/usr`；否則自動退回使用者安裝（`~/.local/bin`、`~/.local/share/applications`），
+一樣會出現在應用程式啟動器。兩種情況下指令名稱都相同：
+
+| 指令 | 作用 |
+| --- | --- |
+| `omarchy-rime-go` | 開啟 Qt 主控台（測試台） |
+| `omarchy-rime-takeover` | 接管：停 fcitx5、啟用守護程式、安裝列上小工具 |
+| `omarchy-rime-quickshell` | 只（重新）安裝／更新列上小工具 |
+| `omarchy-rime-restore-fcitx5` | 只解除接管，交還 fcitx5 |
+| `omarchy-rime-uninstall` | 完整移除（見「移除」） |
+
+> 不經 `./bin/install`、直接從 repo 執行也可以：
+> `./scripts/takeover.sh`、`./scripts/install-quickshell-widget.sh`、`./scripts/uninstall.sh`。
+
+### 只用外掛市集安裝列上小工具
+
+守護程式已由其他方式安裝並執行（例如只跑了 `./bin/install`，再由 systemd 啟動守護程式）時，
+可以用外掛市集單獨安裝或更新列上小工具：
+
+```sh
+omarchy plugin add https://github.com/copy0401/omarchy-rime-go --enable
+```
+
+這會把整個 repo clone 到 `~/.config/omarchy/plugins/copy0401.rime-go/`，只載入 manifest
+指到的 `configs/quickshell/copy0401.rime-go/BarWidget.qml`。
+
+⚠️ **它不會安裝 `omarchy-rime` 守護程式。** 若還沒安裝守護程式，請先完成上面
+「完整安裝」的第 1、2 步。另外，小工具的 id 固定是 `copy0401.rime-go`，
+**同一時間只能有一種安裝來源**：
+
+- 由 `omarchy-rime-takeover` / `omarchy-rime-quickshell` 安裝 → 目錄 `copy0401.rime-go-<雜湊>/`
+- 由 `omarchy plugin add` 安裝 → 目錄 `copy0401.rime-go/`
+
+兩者都用會讓外掛註冊表看到兩個同 id 的 manifest。選一種即可；「完整安裝」已經包含
+小工具，不需要再從市集安裝一次。
 
 ## 使用
 
@@ -227,17 +292,20 @@ Omarchy v4 的列由 Quickshell 繪製，沒有 Waybar 的 `custom` 模組協定
    - 閒置時顯示「中」，ASCII 模式顯示「A」；守護程式不是目前的輸入法
      （例如 fcitx5 搶走席位）時整個隱藏
 
-安裝到使用者的 shell：
+安裝到使用者的 shell（**三選一，不要混用**）：
 
 ```sh
-omarchy-rime-quickshell     # 使用者安裝後的指令
-# 或
-./scripts/install-quickshell-widget.sh
+omarchy-rime-quickshell                        # 使用者安裝後的指令
+./scripts/install-quickshell-widget.sh         # 直接從 repo
+omarchy plugin add https://github.com/copy0401/omarchy-rime-go --enable  # 外掛市集
 ```
 
-小工具會安裝到 `~/.config/omarchy/plugins/copy0401.rime-go-<雜湊>/` 並自動
-`omarchy plugin enable copy0401.rime-go`。外掛 id 固定是 `copy0401.rime-go`，
-但目錄帶有 `BarWidget.qml` 的內容雜湊：Quickshell 以檔案 URL 快取已載入的元件
+前兩者（`takeover.sh` 會自動呼叫）安裝到 `~/.config/omarchy/plugins/copy0401.rime-go-<雜湊>/`；
+外掛市集 clone 到 `~/.config/omarchy/plugins/copy0401.rime-go/`。三者的 manifest id 都是
+`copy0401.rime-go`，**只選一種**，否則外掛註冊表會看到重複 id。
+
+安裝腳本會自動 `omarchy plugin enable copy0401.rime-go`。目錄帶有 `BarWidget.qml`
+的內容雜湊：Quickshell 以檔案 URL 快取已載入的元件
 （這個 Qt 版本沒有 `Qt.clearComponentCache()`），覆寫同一個檔案不會讓新程式上列，
 換 URL 才會。升級後重跑安裝腳本即可，不需要登出。狀態檔即使 Quickshell 沒執行也會持續更新。
 
