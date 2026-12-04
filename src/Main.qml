@@ -97,9 +97,17 @@ ApplicationWindow {
             // Open the Rime user data directory
             Button {
                 flat: true
-                text: qsTr("Data folder")
+                text: qsTr("Open user Rime folder")
                 Layout.preferredHeight: 34
                 font.pixelSize: 12
+                // Button has no "color" property; paint its text in the
+                // theme accent via contentItem to make it stand out.
+                contentItem: Text {
+                    text: parent.text
+                    color: theme.accent
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
                 onClicked: backend.openUserDataDir()
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("Open the Rime user data directory (%1)").arg(backend.userDataDir)
