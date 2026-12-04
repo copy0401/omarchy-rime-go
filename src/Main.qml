@@ -91,22 +91,39 @@ ApplicationWindow {
                 enabled: backend.ready && !backend.deploying
                 Layout.preferredHeight: 34
                 font.pixelSize: 12
+                // Unified button look: black text on a white background with
+                // a black border.
+                contentItem: Text {
+                    text: parent.text
+                    color: "#000000"
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+                background: Rectangle {
+                    color: "#FFFFFF"
+                    border.width: 1
+                    border.color: "#000000"
+                    radius: 6
+                }
                 onClicked: backend.redeploy()
             }
 
             // Open the Rime user data directory
             Button {
-                flat: true
                 text: qsTr("Open user Rime folder")
                 Layout.preferredHeight: 34
                 font.pixelSize: 12
-                // Button has no "color" property; paint its text in the
-                // theme accent via contentItem to make it stand out.
                 contentItem: Text {
                     text: parent.text
-                    color: theme.accent
+                    color: "#000000"
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
+                }
+                background: Rectangle {
+                    color: "#FFFFFF"
+                    border.width: 1
+                    border.color: "#000000"
+                    radius: 6
                 }
                 onClicked: backend.openUserDataDir()
                 ToolTip.visible: hovered
@@ -216,6 +233,20 @@ ApplicationWindow {
                     id: btnPrevPage
                     text: "‹"
                     enabled: backend.candidates.length > 0
+                    // Unified button look: black text on a white background
+                    // with a black border.
+                    contentItem: Text {
+                        text: parent.text
+                        color: "#000000"
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        color: "#FFFFFF"
+                        border.width: 1
+                        border.color: "#000000"
+                        radius: 4
+                    }
                     onClicked: { backend.previousPage(); inputField.forceActiveFocus() }
                 }
 
@@ -279,6 +310,18 @@ ApplicationWindow {
                     id: btnNextPage
                     text: "›"
                     enabled: backend.candidates.length > 0
+                    contentItem: Text {
+                        text: parent.text
+                        color: "#000000"
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        color: "#FFFFFF"
+                        border.width: 1
+                        border.color: "#000000"
+                        radius: 4
+                    }
                     onClicked: { backend.nextPage(); inputField.forceActiveFocus() }
                 }
 
@@ -499,8 +542,19 @@ ApplicationWindow {
 
                 Button {
                     text: qsTr("Reset")
-                    flat: true
                     Layout.preferredHeight: 30
+                    contentItem: Text {
+                        text: parent.text
+                        color: "#000000"
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        color: "#FFFFFF"
+                        border.width: 1
+                        border.color: "#000000"
+                        radius: 6
+                    }
                     onClicked: backend.resetBarFont()
                 }
 
