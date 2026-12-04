@@ -21,7 +21,7 @@ import qs.Ui
 // D-Bus round trip.
 BarWidget {
   id: root
-  moduleName: "org.omarchy.rime"
+  moduleName: "copy0401.rime-go"
 
   property var input: ({})
 

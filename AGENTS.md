@@ -71,7 +71,7 @@ omarchy-rime-go/
 │       └── state.go
 ├── src/                       # Qt 主控台原始碼
 ├── tests/                     # Qt 單元測試
-└── configs/quickshell/org.omarchy.rime  # Quickshell bar widget
+└── configs/quickshell/copy0401.rime-go  # Quickshell bar widget
 ```
 
 ## Wayland / X11 後端的重要約定
@@ -132,9 +132,9 @@ omarchy-rime-go/
    版本沒有 `Qt.clearComponentCache()`（實測 `typeof Qt.clearComponentCache === "undefined"`），
    覆寫 `BarWidget.qml` 不會讓新程式上列，改檔名也會因 Quickshell 的目錄快取報
    `File name case mismatch`。`scripts/install-quickshell-widget.sh` 因此把外掛裝到
-   `~/.config/omarchy/plugins/org.omarchy.rime-<BarWidget.qml 內容雜湊>/`，
-   manifest id 維持 `org.omarchy.rime`（bar layout 不變），安裝時刪除其他
-   `org.omarchy.rime*` 舊目錄。
+   `~/.config/omarchy/plugins/copy0401.rime-go-<BarWidget.qml 內容雜湊>/`，
+   manifest id 維持 `copy0401.rime-go`（bar layout 不變），安裝時刪除其他
+   `copy0401.rime-go*` 舊目錄。
 
 17. **被 Rime 消耗的按鍵以 keycode 追蹤 release**：`swallowedKeys`（`internal/backend/swallow.go`）
     是 `map[uint32]struct{}` 集合，兩個後端都以**硬體 keycode** 記錄／匹配。X11 後端不能用

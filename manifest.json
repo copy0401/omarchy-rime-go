@@ -1,20 +1,22 @@
 {
   "schemaVersion": 1,
-  "id": "org.omarchy.rime",
+  "id": "copy0401.rime-go",
   "name": "Rime input",
   "version": "1.0.0",
-  "author": "omarchy-rime-go",
+  "author": "copy0401",
+  "license": "MIT",
   "description": "Rime candidates shown in the bar instead of a floating popup",
   "kinds": [
     "bar-widget"
   ],
   "entryPoints": {
-    "barWidget": "BarWidget.qml"
+    "barWidget": "configs/quickshell/copy0401.rime-go/BarWidget.qml"
   },
   "barWidget": {
     "displayName": "Rime input",
     "description": "Shows the composition and the current candidate page in the bar",
     "category": "Input",
+    "defaultSection": "centerEnd",
     "allowMultiple": false
   }
 }

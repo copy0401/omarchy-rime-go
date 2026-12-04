@@ -22,7 +22,7 @@ install -Dm755 "$ROOT/scripts/install-quickshell-widget.sh" "$PREFIX/bin/omarchy
 install -Dm755 "$ROOT/scripts/restart-xcompose.sh" "$PREFIX/bin/omarchy-rime-restart-xcompose"
 install -Dm755 "$ROOT/scripts/uninstall.sh" "$PREFIX/bin/omarchy-rime-uninstall"
 mkdir -p "$PREFIX/share/omarchy-rime-go/quickshell"
-cp -r "$ROOT/configs/quickshell/org.omarchy.rime" "$PREFIX/share/omarchy-rime-go/quickshell/"
+cp -r "$ROOT/configs/quickshell/copy0401.rime-go" "$PREFIX/share/omarchy-rime-go/quickshell/"
 install -Dm644 "$ROOT/pkgbuild/omarchy-rime-go.desktop" "$PREFIX/share/applications/omarchy-rime-go.desktop"
 install -Dm644 "$ROOT/pkgbuild/omarchy-rime-go.svg" "$PREFIX/share/icons/hicolor/scalable/apps/omarchy-rime-go.svg"
 install -Dm644 "$ROOT/LICENSE" "$PREFIX/share/licenses/omarchy-rime-go/LICENSE"
@@ -40,7 +40,7 @@ fi
 echo "Installed $PREFIX/bin/omarchy-rime-go"
 echo "Installed $PREFIX/bin/omarchy-rime"
 echo "Launcher entry: $PREFIX/share/applications/omarchy-rime-go.desktop"
-echo "Quickshell widget: $PREFIX/share/omarchy-rime-go/quickshell/org.omarchy.rime"
+echo "Quickshell widget: $PREFIX/share/omarchy-rime-go/quickshell/copy0401.rime-go"
 echo
 echo "Run omarchy-rime-quickshell to put the Rime widget on the bar."
 echo "Run omarchy-rime-takeover to replace fcitx5 with the omarchy-rime daemon."

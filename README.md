@@ -110,8 +110,8 @@ omarchy-rime-uninstall
    環境變數（`XMODIFIERS`、`QT_IM_MODULE` 等）隨即生效，
    `omarchy restart xcompose` 因此回到「重啟 fcitx5 套用 `~/.XCompose`」的正常行為
    （接管時 fcitx5 unit 被 mask，該命令最後一步會失敗；unmask 後即恢復）。
-3. **移除 Quickshell 小工具**：`omarchy plugin disable org.omarchy.rime` 並刪除
-   `~/.config/omarchy/plugins/org.omarchy.rime-*`。
+3. **移除 Quickshell 小工具**：`omarchy plugin disable copy0401.rime-go` 並刪除
+   `~/.config/omarchy/plugins/copy0401.rime-go-*`。
 4. **刪除二進位、啟動器入口、icon、systemd unit**（視安裝位置在 `/usr` 或 `~/.local`）。
 
 預設**保留**你的設定與 Rime 學習詞典（`~/.config/omarchy-rime-go`、
@@ -208,7 +208,7 @@ Omarchy v4 的列由 Quickshell 繪製，沒有 Waybar 的 `custom` 模組協定
    `org.fcitx.Fcitx.Controller1` 讀取輸入法狀態。守護程式直接提供同一個 D-Bus 介面，
    所以列上會顯示目前方案（例如「拼」、「倉」、「注」），`Super + I` 與
    `Super + Shift + I` 也會切換 Rime 方案，不需要修改 Omarchy 的 shell。
-2. **Rime 組字小工具**：`configs/quickshell/org.omarchy.rime` 是標準的 Quickshell
+2. **Rime 組字小工具**：`configs/quickshell/copy0401.rime-go` 是標準的 Quickshell
    bar-widget 外掛，以 `FileView` 監看 `/dev/shm/omarchy-rime-go-bar.json`。
    這個小工具就是輸入法的候選字視窗：候選字固定顯示在列上，不使用游標旁的
    浮動視窗。行為跟著方案走：
@@ -235,8 +235,8 @@ omarchy-rime-quickshell     # 使用者安裝後的指令
 ./scripts/install-quickshell-widget.sh
 ```
 
-小工具會安裝到 `~/.config/omarchy/plugins/org.omarchy.rime-<雜湊>/` 並自動
-`omarchy plugin enable org.omarchy.rime`。外掛 id 固定是 `org.omarchy.rime`，
+小工具會安裝到 `~/.config/omarchy/plugins/copy0401.rime-go-<雜湊>/` 並自動
+`omarchy plugin enable copy0401.rime-go`。外掛 id 固定是 `copy0401.rime-go`，
 但目錄帶有 `BarWidget.qml` 的內容雜湊：Quickshell 以檔案 URL 快取已載入的元件
 （這個 Qt 版本沒有 `Qt.clearComponentCache()`），覆寫同一個檔案不會讓新程式上列，
 換 URL 才會。升級後重跑安裝腳本即可，不需要登出。狀態檔即使 Quickshell 沒執行也會持續更新。
@@ -297,7 +297,7 @@ omarchy-rime-go/
 ├── tests/                    # Qt Test
 ├── pkgbuild/                 # PKGBUILD、.desktop、icon、systemd unit
 ├── scripts/                  # takeover / restore / Quickshell 小工具安裝
-├── configs/quickshell/org.omarchy.rime  # Quickshell bar widget
+├── configs/quickshell/copy0401.rime-go  # Quickshell bar widget
 ├── bin/{build,test,build-go,test-go,install}
 └── docs/
 ```

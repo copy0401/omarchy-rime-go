@@ -30,5 +30,5 @@ package() {
   install -Dm755 "$startdir/../scripts/restart-xcompose.sh" "$pkgdir/usr/bin/omarchy-rime-restart-xcompose"
   install -Dm755 "$startdir/../scripts/uninstall.sh" "$pkgdir/usr/bin/omarchy-rime-uninstall"
   install -d "$pkgdir/usr/share/omarchy-rime-go/quickshell"
-  cp -r configs/quickshell/org.omarchy.rime "$pkgdir/usr/share/omarchy-rime-go/quickshell/"
+  cp -r configs/quickshell/copy0401.rime-go "$pkgdir/usr/share/omarchy-rime-go/quickshell/"
 }

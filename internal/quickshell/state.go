@@ -1,7 +1,7 @@
 // Package quickshell publishes the input method state for Quickshell.
 //
 // Omarchy's Quickshell shell has no Waybar-style custom module.  A small bar
-// widget (configs/quickshell/omarchy.rime) reads this JSON document with a
+// widget (configs/quickshell/copy0401.rime-go) reads this JSON document with a
 // FileView, and the daemon's fcitx-compatible D-Bus controller feeds the
 // stock keyboard indicator.  No real-time signal is involved.
 package quickshell
