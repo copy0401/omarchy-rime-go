@@ -400,7 +400,16 @@ static void forwarded_key_set_down(omarchy_rime_im *self, uint32_t key, int down
  * client directly, but the virtual keyboard still says Ctrl is down.  The
  * client then keeps seeing Ctrl until another modifier event happens. */
 static void reset_virtual_keyboard(omarchy_rime_im *self) {
-    if (self->virtual_keyboard) {
+    /* The compositor rejects key and modifier events until a keymap has been
+     * uploaded to the virtual keyboard and disconnects the whole Wayland
+     * connection on "Mods event received before a keymap was set".
+     *
+     * The first activation runs release_keyboard() from im_done() before
+     * grab_keyboard() has received a keymap, so there is nothing valid to
+     * send yet.  Once a keymap has been installed it stays valid for the
+     * lifetime of the virtual keyboard object, so vk_has_keymap is not
+     * cleared here; a later grab can send modifiers right away. */
+    if (self->virtual_keyboard && self->vk_has_keymap) {
         const uint32_t time = (uint32_t)now_ms();
         for (uint32_t key = 0; key < 1024; key++) {
             if (forwarded_key_is_down(self, key))
@@ -420,8 +429,7 @@ static void reset_virtual_keyboard(omarchy_rime_im *self) {
     self->vk_latched = 0;
     self->vk_locked = self->mods_locked;
     self->vk_group = self->group;
-    self->vk_mods_valid = 1;
-    self->vk_has_keymap = 0;
+    self->vk_mods_valid = self->vk_has_keymap;
 
     if (self->xkb_state)
         xkb_state_update_mask(self->xkb_state, 0, 0, self->mods_locked, 0, 0, self->group);
