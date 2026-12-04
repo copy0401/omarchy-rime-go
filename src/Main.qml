@@ -81,8 +81,9 @@ ApplicationWindow {
                 }
                 background: Rectangle {
                     color: "#FFFFFF"
+                    antialiasing: true
                     border.width: 1
-                    border.color: "#000000"
+                    border.color: "#d0d7de"
                     radius: 6
                 }
                 onClicked: backend.redeploy()
@@ -101,8 +102,9 @@ ApplicationWindow {
                 }
                 background: Rectangle {
                     color: "#FFFFFF"
+                    antialiasing: true
                     border.width: 1
-                    border.color: "#000000"
+                    border.color: "#d0d7de"
                     radius: 6
                 }
                 onClicked: backend.openUserDataDir()
@@ -134,8 +136,9 @@ ApplicationWindow {
                 }
                 background: Rectangle {
                     color: "#FFFFFF"
+                    antialiasing: true
                     border.width: 1
-                    border.color: "#000000"
+                    border.color: "#d0d7de"
                     radius: 8
                 }
                 onClicked: backend.setAsciiMode(!backend.asciiMode)
@@ -546,8 +549,9 @@ ApplicationWindow {
                     }
                     background: Rectangle {
                         color: "#FFFFFF"
+                        antialiasing: true
                         border.width: 1
-                        border.color: "#000000"
+                        border.color: "#d0d7de"
                         radius: 6
                     }
                     onClicked: backend.resetBarFont()
