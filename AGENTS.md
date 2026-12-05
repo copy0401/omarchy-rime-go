@@ -38,6 +38,8 @@
   - `--select <n>` 提交目前頁第 n 個候選並結束（列上點擊候選使用；
     上屏文字經 `CommitText` 送給聚焦客戶端，Wayland/X11 都要排隊到事件迴圈送出）
   - `--page next|back` 翻候選頁並結束（列上滾輪換頁使用；沒有組字時是 no-op）
+  - `--toggle-ascii` 要求執行中的守護程式切換中／英模式並結束（列上「中／英」按鈕左鍵使用；
+    進入英文模式時清空組字，preedit 在下一輪事件迴圈重新整理）
   - `--wayland` / `--x11` 啟用或停用個別後端
   - `--foreground` 前景執行（預設為守護程式模式）
   - `--no-inline` 不把組字（preedit）內聯顯示在聚焦客戶端（等同 `--set-inline off`）。
@@ -225,6 +227,7 @@ omarchy-rime-go/
       commit／組字清空後 `disarm_repeat()` 停止，不再誤刪剛輸入的字
 - [x] `omarchy-rime --select <n>` 點擊候選直接上屏、`--page next|back` 滾輪換頁
       （沒有組字時 `--page` 是 no-op）
+- [x] 列上「中／英」按鈕左鍵可切換中／英模式（`--toggle-ascii`）、右鍵開主控台
 - [x] fcitx5 搶走席位或守護程式停止時小工具隱藏（`class: "error"`），恢復後重現
 - [x] `takeover.sh` mask fcitx5 後，fcitx5 不再每兩秒重啟搶席位
 - [x] `--no-inline` 關閉內聯後，preedit 不再送給客戶端；列上小工具只顯示中／英狀態與候選字

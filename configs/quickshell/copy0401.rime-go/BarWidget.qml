@@ -169,7 +169,11 @@ BarWidget {
       onPressed: function (pressedButton) {
         // The badge keeps the mouse out of the way: only the right button
         // opens the console, so a stray left click does not summon a window.
-        if (pressedButton === Qt.RightButton && root.bar) root.bar.run("omarchy-rime-go")
+        if (pressedButton === Qt.LeftButton) {
+          if (root.bar) root.bar.run("omarchy-rime --toggle-ascii")
+        } else if (pressedButton === Qt.RightButton && root.bar) {
+          root.bar.run("omarchy-rime-go")
+        }
       }
       // delta > 0 means scroll down -> back page
       onWheelMoved: delta => root.turnPage(delta > 0)

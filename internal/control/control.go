@@ -39,6 +39,7 @@ type Service struct {
 	page            func(back bool) error
 	inlineMode      func() (string, error)
 	setInlineMode   func(mode string) error
+	toggleASCII     func() (bool, error)
 }
 
 // Handlers wire the control object to the running daemon.  Every field is
@@ -57,6 +58,9 @@ type Handlers struct {
 	InlineMode func() (string, error)
 	// SetInlineMode switches the inline display mode and persists it.
 	SetInlineMode func(mode string) error
+	// ToggleASCII switches between the Chinese and the ASCII mode and
+	// reports whether ASCII is now active (e.g. for the bar button).
+	ToggleASCII func() (bool, error)
 }
 
 // NewService creates the control object.  The handlers are called on the D-Bus
@@ -64,7 +68,7 @@ type Handlers struct {
 // processed.
 func NewService(handlers Handlers) *Service {
 	return &Service{redeploy: handlers.Redeploy, selectCandidate: handlers.SelectCandidate, page: handlers.ChangePage,
-		inlineMode: handlers.InlineMode, setInlineMode: handlers.SetInlineMode}
+		inlineMode: handlers.InlineMode, setInlineMode: handlers.SetInlineMode, toggleASCII: handlers.ToggleASCII}
 }
 
 // Redeploy runs the deployment again and reports whether it succeeded.
@@ -121,6 +125,19 @@ func (s *Service) SetInlineMode(mode string) (bool, *dbus.Error) {
 		return false, dbus.MakeFailedError(err)
 	}
 	return true, nil
+}
+
+// ToggleASCII switches between the Chinese and the ASCII mode, e.g. when the
+// bar's middle/English button is clicked.
+func (s *Service) ToggleASCII() (bool, *dbus.Error) {
+	if s.toggleASCII == nil {
+		return false, dbus.MakeFailedError(errors.New("ascii toggling is not configured"))
+	}
+	ascii, err := s.toggleASCII()
+	if err != nil {
+		return false, dbus.MakeFailedError(err)
+	}
+	return ascii, nil
 }
 
 // Serve exports the control object and requests busName.  It returns
@@ -182,6 +199,28 @@ func Redeploy(ctx context.Context, from string) error {
 
 	log.Printf("%s accepted the redeploy", BusName)
 	return nil
+}
+
+// ToggleASCII asks the running daemon to switch between the Chinese and the
+// ASCII mode, e.g. for a click on the bar's middle/English button.
+func ToggleASCII(ctx context.Context) (bool, error) {
+	conn, err := dbus.SessionBus()
+	if err != nil {
+		return false, fmt.Errorf("connect to the session bus: %w", err)
+	}
+	defer conn.Close()
+
+	call := conn.Object(BusName, dbus.ObjectPath(ObjectPath)).
+		CallWithContext(ctx, Interface+".ToggleASCII", 0)
+	if call.Err != nil {
+		return false, fmt.Errorf("call ToggleASCII: %w", call.Err)
+	}
+
+	var ascii bool
+	if err := call.Store(&ascii); err != nil {
+		return false, fmt.Errorf("decode ToggleASCII reply: %w", err)
+	}
+	return ascii, nil
 }
 
 // SetInlineMode asks the running daemon to switch the inline display mode

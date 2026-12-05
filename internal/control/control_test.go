@@ -97,6 +97,42 @@ func TestChangePageCallsTheCallback(t *testing.T) {
 	}
 }
 
+func TestToggleASCIICallsTheCallback(t *testing.T) {
+	s := NewService(Handlers{ToggleASCII: func() (bool, error) {
+		return true, nil
+	}})
+
+	ascii, dbusErr := s.ToggleASCII()
+	if dbusErr != nil {
+		t.Fatalf("ToggleASCII: %v", dbusErr)
+	}
+	if !ascii {
+		t.Fatal("ToggleASCII returned false, want true")
+	}
+}
+
+func TestToggleASCIIReportsCallbackFailure(t *testing.T) {
+	s := NewService(Handlers{ToggleASCII: func() (bool, error) {
+		return false, errors.New("toggle failed")
+	}})
+
+	ascii, dbusErr := s.ToggleASCII()
+	if ascii {
+		t.Fatal("ToggleASCII returned true for a failed callback")
+	}
+	if dbusErr == nil {
+		t.Fatal("ToggleASCII did not return a D-Bus error")
+	}
+}
+
+func TestToggleASCIIWithoutCallback(t *testing.T) {
+	s := NewService(Handlers{})
+
+	if ascii, dbusErr := s.ToggleASCII(); ascii || dbusErr == nil {
+		t.Fatalf("ToggleASCII without a callback: (%v, %v)", ascii, dbusErr)
+	}
+}
+
 func TestMissingHandlersAnswerWithErrors(t *testing.T) {
 	s := NewService(Handlers{})
 

@@ -37,6 +37,7 @@ func main() {
 		redeployFrom  = flag.String("from", "", "Directory whose configuration the daemon adopts before redeploying (with --redeploy)")
 		selectIndex   = flag.Int("select", -1, "Commit the candidate at this 0-based index on the current page and exit")
 		pageTurn      = flag.String("page", "", "Turn the candidate page (\"next\" or \"back\") and exit")
+		toggleASCII   = flag.Bool("toggle-ascii", false, "Ask the running daemon to switch between the Chinese and the ASCII mode, and exit")
 		sharedDir     = flag.String("shared-dir", "/usr/share/rime-data", "Rime shared data directory")
 		userDir       = flag.String("user-dir", "", "Rime user data directory (default: ~/.local/share/omarchy-rime/rime)")
 		statePath     = flag.String("state-path", quickshell.DefaultPath(), "Quickshell state file path")
@@ -78,7 +79,7 @@ func main() {
 	// running daemon to do the same.  This has to happen before the instance
 	// lock: the daemon holds it.  The bar widget uses --select and --page for
 	// candidate clicks and the mouse wheel.
-	if *redeployOnly || *selectIndex >= 0 || *pageTurn != "" || *setInline != "" {
+	if *redeployOnly || *selectIndex >= 0 || *pageTurn != "" || *setInline != "" || *toggleASCII {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 
@@ -106,6 +107,13 @@ func main() {
 				log.Fatalf("Set inline mode failed: %v", err)
 			}
 			log.Printf("Inline display mode set to %s", mode)
+		}
+		if *toggleASCII {
+			ascii, err := control.ToggleASCII(ctx)
+			if err != nil {
+				log.Fatalf("Toggle ASCII mode failed: %v", err)
+			}
+			log.Printf("ASCII mode: %v", ascii)
 		}
 		return
 	}
@@ -313,6 +321,21 @@ func main() {
 		},
 		ChangePage: func(back bool) error {
 			return engine.ChangePage(back)
+		},
+		ToggleASCII: func() (bool, error) {
+			ascii, err := engine.ToggleASCII()
+			if err != nil {
+				return false, err
+			}
+			// Entering ASCII mode clears the composition so no leftover
+			// preedit stays on the client, matching toggleASCII() in the
+			// Wayland backend.  The engine is mutex-protected, so it is safe
+			// to touch from this D-Bus goroutine; the backend connection is
+			// not, so the refresh happens on the next event-loop pass.
+			if ascii {
+				_, _ = engine.ClearComposition()
+			}
+			return ascii, nil
 		},
 	})
 	if err := controlService.Serve(ctx, control.BusName); err != nil {
