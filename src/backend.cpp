@@ -44,6 +44,7 @@ Backend::Backend(QObject *parent) : QObject(parent) {
     m_barFontFamily = settings.value("barFontFamily", "").toString();
     m_barFontSize = settings.value("barFontSize", 0).toInt();
     m_inlineMode = settings.value("inlineMode", "composition").toString();
+    m_barCandidateWindow = settings.value("barCandidateWindow", "bar").toString();
     m_fontFamilies.clear();
     const QStringList families = QFontDatabase::families();
     for (const QString &family : families)
@@ -386,6 +387,23 @@ void Backend::resetBarFont() {
     emit stateChanged();
 }
 
+// The candidate window mode controls where the bar widget shows the Rime
+// candidates: in the bar itself (bar), in a fixed window at the bottom center
+// of the screen (docked), or in a floating window that follows the cursor
+// (floating).  The widget is a separate program, so the choice is persisted
+// in bar.json for it to read.
+void Backend::setBarCandidateWindow(const QString &mode) {
+    if (mode != QStringLiteral("bar") && mode != QStringLiteral("docked")
+        && mode != QStringLiteral("floating"))
+        return;
+    if (mode == m_barCandidateWindow)
+        return;
+    m_barCandidateWindow = mode;
+    QSettings().setValue("barCandidateWindow", mode);
+    writeBarSettings();
+    emit stateChanged();
+}
+
 // The bar widget is a separate program, it cannot read the console's
 // QSettings.  The font settings are therefore written to a small JSON file
 // that the widget watches.
@@ -403,6 +421,8 @@ void Backend::writeBarSettings() {
         settings.insert("fontFamily", m_barFontFamily);
     if (m_barFontSize > 0)
         settings.insert("fontSize", m_barFontSize);
+    if (!m_barCandidateWindow.isEmpty() && m_barCandidateWindow != QStringLiteral("bar"))
+        settings.insert("candidateWindow", m_barCandidateWindow);
 
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {

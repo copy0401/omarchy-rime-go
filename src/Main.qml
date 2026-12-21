@@ -408,6 +408,36 @@ ApplicationWindow {
                 }
 
                 Text {
+                    text: qsTr("Candidate window")
+                    color: theme.muted
+                    font.pixelSize: 11
+                }
+
+                ComboBox {
+                    id: candidateWindowCombo
+                    Layout.preferredWidth: 120
+                    Layout.preferredHeight: 30
+                    focusPolicy: Qt.NoFocus
+                    model: [
+                        { value: "bar", label: qsTr("In bar") },
+                        { value: "docked", label: qsTr("Docked") },
+                        { value: "floating", label: qsTr("Floating") }
+                    ]
+                    textRole: "label"
+                    currentIndex: {
+                        var modes = ["bar", "docked", "floating"]
+                        var i = modes.indexOf(backend.barCandidateWindow)
+                        return i < 0 ? 0 : i
+                    }
+                    onActivated: {
+                        backend.setBarCandidateWindow(model[currentIndex].value)
+                    }
+                    ToolTip.text: qsTr("Where the Rime candidates appear: in the bar, in a fixed window at the bottom of the screen, or in a floating window that follows the cursor")
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 400
+                }
+
+                Text {
                     text: qsTr("Font settings")
                     color: theme.muted
                     font.pixelSize: 11

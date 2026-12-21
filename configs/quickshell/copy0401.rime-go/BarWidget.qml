@@ -1,18 +1,25 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
+import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
 // Bar widget for the omarchy-rime daemon.
 //
-// This is the input method's candidate window: candidates are deliberately
-// shown here, in the bar, instead of in a floating popup next to the text
-// cursor.  The candidate the engine has selected (space would commit it) is
-// underlined in the theme accent colour, the selection labels are the ones
-// the engine reports (digits, or a schema's alternative select keys), and a
-// small page marker shows where you are in the candidate list.
+// The Rime candidates can appear in three places, chosen in the console's
+// settings page (stored in bar.json as "candidateWindow"):
+//   bar      - in the bar itself, next to the middle/English button
+//              (the original behaviour)
+//   docked   - in a fixed window at the bottom centre of the screen
+//   floating - in a window that follows the cursor
+// The docked and floating windows show only while composing and hide as soon
+// as the composition ends.  The candidate the engine has selected (space would
+// commit it) is underlined in the theme accent colour, the selection labels
+// are the ones the engine reports (digits, or a schema's alternative select
+// keys), and a small page marker shows where you are in the candidate list.
 //
 // Mouse: click a candidate to commit it, wheel over the widget to turn the
 // page, right click the badge to open the Rime console.
@@ -43,6 +50,12 @@ BarWidget {
   readonly property bool composing: input.class === "composing"
   readonly property bool ascii: input.class === "ascii"
   readonly property bool ready: composing || ascii || input.class === "idle"
+
+  // Where the candidates appear: "bar" (in this widget, the default),
+  // "docked" (a fixed window at the bottom centre of the screen) or
+  // "floating" (a window that follows the cursor).  The console persists the
+  // choice in bar.json; an empty or missing value means the bar.
+  readonly property string candidateMode: String(barSettings.candidateWindow || "bar")
 
   // Candidates per page: the engine's page_size, capped by the widget
   // setting.  The candidate list from the daemon is one page already.
@@ -179,68 +192,218 @@ BarWidget {
       onWheelMoved: delta => root.turnPage(delta > 0)
     }
 
+    // In docked/floating mode the candidates move out of the bar into the
+    // candidate window; only the badge stays here, so the list only renders
+    // here in bar mode.
     Repeater {
       // An integer model makes modelData the index; hand the Repeater the
       // candidate strings so modelData is the text.
-      model: root.composing ? root.candidates.slice(0, root.shownCount) : []
+      model: root.composing && root.candidateMode === "bar"
+        ? root.candidates.slice(0, root.shownCount) : []
 
-      delegate: Item {
-        id: candidateDelegate
+      delegate: CandidateItem {
         required property int index
         required property var modelData
-        readonly property bool marked: index === root.highlight
-        readonly property string mark: {
-          var candidateLabels = root.selectLabels
-          if (index < candidateLabels.length && String(candidateLabels[index]) !== "")
-            return String(candidateLabels[index])
-          return String(index + 1)
-        }
-
-        width: labelText.width + 3 + valueText.width
-        height: button.height
-
-        Text {
-          id: labelText
-          x: 0
-          y: (candidateDelegate.height - height) / 2
-          text: candidateDelegate.mark
-          // The selection label is always black, whether marked or not; the
-          // marked one is additionally underlined with the candidate text.
-          color: "#000000"
-          font.family: root.textFontFamily
-          font.pixelSize: root.textFontSize
-        }
-
-        Text {
-          id: valueText
-          x: labelText.width + 3
-          y: (candidateDelegate.height - height) / 2
-          text: candidateDelegate.modelData
-          // Candidates are painted black; the marked one is underlined too,
-          // so it reads as selected.  Weight stays normal so the bar does
-          // not start to wobble.
-          color: "#000000"
-          font.family: root.textFontFamily
-          font.pixelSize: root.textFontSize
-          font.underline: candidateDelegate.marked
-        }
-
-        MouseArea {
-          anchors.fill: parent
-          cursorShape: Qt.PointingHandCursor
-          onClicked: root.commitCandidate(candidateDelegate.index)
-        }
       }
     }
 
     Text {
-      visible: root.paging
+      visible: root.paging && root.candidateMode === "bar"
       // Where you are in the candidate list: ‹1/2› with current and total pages.
       text: "‹" + root.page + "/" + root.totalPages + "›"
       color: "#000000"
       font.family: root.textFontFamily
       font.pixelSize: root.textFontSize
       y: (button.height - height) / 2
+    }
+  }
+
+  // One selectable candidate: the selection label (digit or a schema's
+  // alternative select key) and the candidate text, painted black with the
+  // marked one underlined.  Shared by the bar row and the docked/floating
+  // candidate window so both behave identically.
+  component CandidateItem: Item {
+    id: candidateDelegate
+    required property int index
+    required property var modelData
+    readonly property bool marked: index === root.highlight
+    readonly property string mark: {
+      var candidateLabels = root.selectLabels
+      if (index < candidateLabels.length && String(candidateLabels[index]) !== "")
+        return String(candidateLabels[index])
+      return String(index + 1)
+    }
+
+    width: labelText.width + 3 + valueText.width
+    height: button.height
+
+    Text {
+      id: labelText
+      x: 0
+      y: (candidateDelegate.height - height) / 2
+      text: candidateDelegate.mark
+      // The selection label is always black, whether marked or not; the
+      // marked one is additionally underlined with the candidate text.
+      color: "#000000"
+      font.family: root.textFontFamily
+      font.pixelSize: root.textFontSize
+    }
+
+    Text {
+      id: valueText
+      x: labelText.width + 3
+      y: (candidateDelegate.height - height) / 2
+      text: candidateDelegate.modelData
+      // Candidates are painted black; the marked one is underlined too,
+      // so it reads as selected.  Weight stays normal so the bar does
+      // not start to wobble.
+      color: "#000000"
+      font.family: root.textFontFamily
+      font.pixelSize: root.textFontSize
+      font.underline: candidateDelegate.marked
+    }
+
+    MouseArea {
+      anchors.fill: parent
+      cursorShape: Qt.PointingHandCursor
+      onClicked: root.commitCandidate(candidateDelegate.index)
+    }
+  }
+
+  // The docked / floating candidate window.  Shows only while composing, in
+  // "docked" mode fixed at the bottom centre of the screen, in "floating"
+  // mode following the cursor (which may move between monitors).  In "bar"
+  // mode this window never maps.
+  //
+  // The window spans one screen as a fullscreen layer-shell overlay and the
+  // candidate card is positioned inside it.  `mask` limits the clickable
+  // region to the card, so clicks elsewhere pass through to the windows
+  // below — the candidate window must never steal a click from the app being
+  // typed into.
+  PanelWindow {
+    id: candidateWindow
+    visible: root.ready && root.composing && root.candidateMode !== "bar"
+    color: "transparent"
+    exclusionMode: ExclusionMode.Ignore
+    focusable: false
+    // One monitor per bar widget instance; the full-screen overlay must not
+    // spread to the neighbouring monitors.
+    anchors { top: true; bottom: true; left: true; right: true }
+
+    WlrLayershell.namespace: "omarchy-rime-candidates"
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+    // The card only: clicks outside it pass through to the windows below.
+    mask: Region { item: card }
+
+    // The screen the window is on: the bar's screen in docked mode, the
+    // cursor's screen in floating mode.  Falls back to the bar's screen so
+    // the window always has somewhere to map even before the first cursor
+    // move lands or while the focused monitor is unknown.
+    readonly property var windowScreen: {
+      var barScreen = root.QsWindow ? root.QsWindow.window.screen : null
+      if (root.candidateMode !== "floating") return barScreen
+      var cursorScreen = Hyprland.focusedMonitor ? screenForName(Hyprland.focusedMonitor.name) : null
+      return cursorScreen || barScreen
+    }
+    screen: windowScreen
+
+    function screenForName(name) {
+      var screens = Quickshell.screens
+      for (var i = 0; i < screens.length; i++) {
+        if (screens[i].name === name) return screens[i]
+      }
+      return null
+    }
+
+    // The cursor position, tracked from Hyprland's cursorMove IPC events so
+    // the floating window follows the pointer live, across monitors.  The
+    // event data is "x,y" (and, on newer Hyprland, extra fields after the
+    // second comma), so the first comma splits the coordinate pair.  The
+    // coordinates are physical pixels in the global workspace; the layer
+    // surface below works in logical Qt coordinates, so the card position
+    // divides them by the screen's devicePixelRatio.
+    property real cursorX: 0
+    property real cursorY: 0
+    Connections {
+      target: Hyprland
+      function onRawEvent(event) {
+        var name = event ? String(event.name) : ""
+        if (name !== "cursorMove") return
+        var data = String(event.data || "")
+        var comma = data.indexOf(",")
+        if (comma <= 0) return
+        var second = data.indexOf(",", comma + 1)
+        var end = second < 0 ? data.length : second
+        cursorX = Number(data.slice(0, comma))
+        cursorY = Number(data.slice(comma + 1, end))
+      }
+    }
+
+    // Where the card sits.  Docked: bottom centre of the window's screen.
+    // Floating: at the cursor, with a small gap below it so the card does
+    // not sit under the pointer.  The cursor position is global physical
+    // pixels; the layer surface spans one screen in logical coordinates, so
+    // the card is positioned relative to that screen's top-left corner after
+    // dividing by the screen's scale, then clamped so it never falls off the
+    // edge.
+    readonly property real dpr: screen ? (screen.devicePixelRatio > 0 ? screen.devicePixelRatio : 1) : 1
+    readonly property real cardX: {
+      var x = 0
+      if (root.candidateMode === "floating") x = cursorX / dpr - (screen ? screen.x : 0)
+      else x = (screen ? screen.width : 0) / 2 - card.implicitWidth / 2
+      return Math.max(6, Math.min(x, (screen ? screen.width : 0) - card.implicitWidth - 6))
+    }
+    readonly property real cardY: {
+      var y = 0
+      if (root.candidateMode === "floating") y = cursorY / dpr - (screen ? screen.y : 0) + 16
+      else y = (screen ? screen.height : 0) - card.implicitHeight - 32
+      return Math.max(6, Math.min(y, (screen ? screen.height : 0) - card.implicitHeight - 6))
+    }
+
+    BorderSurface {
+      id: card
+      x: candidateWindow.cardX
+      y: candidateWindow.cardY
+      color: Commons.Color.popups.background
+      borderSpec: Border.surfaceSpec("popups", "border", Commons.Color.popups.border, Math.max(1, Style.space(2)))
+      radius: Style.cornerRadius
+      padding: Style.spacing.popupPadding
+
+      implicitWidth: row.implicitWidth + padding * 2 + 6
+      implicitHeight: button.height + padding * 2
+
+      // The same wheel paging as the bar badge: scroll up -> next page,
+      // scroll down -> previous page.
+      WheelHandler {
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        onWheel: event => root.turnPage(event.angleDelta.y > 0)
+      }
+
+      Row {
+        id: row
+        anchors.centerIn: parent
+        spacing: 8
+
+        Repeater {
+          model: root.composing ? root.candidates.slice(0, root.shownCount) : []
+
+          delegate: CandidateItem {
+            required property int index
+            required property var modelData
+          }
+        }
+
+        Text {
+          visible: root.paging
+          text: "‹" + root.page + "/" + root.totalPages + "›"
+          color: "#000000"
+          font.family: root.textFontFamily
+          font.pixelSize: root.textFontSize
+          anchors.verticalCenter: parent.verticalCenter
+        }
+      }
     }
   }
 }

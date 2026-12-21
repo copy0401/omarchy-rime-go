@@ -4,7 +4,7 @@
   "name": "Rime input",
   "version": "1.0.0",
   "author": "omarchy-rime-go",
-  "description": "Rime candidates shown in the bar instead of a floating popup",
+  "description": "Rime candidates shown in the bar, in a docked window at the bottom of the screen, or in a floating window that follows the cursor",
   "kinds": [
     "bar-widget"
   ],

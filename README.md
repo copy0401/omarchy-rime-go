@@ -279,8 +279,11 @@ Omarchy v4 的列由 Quickshell 繪製，沒有 Waybar 的 `custom` 模組協定
    `Super + Shift + I` 也會切換 Rime 方案，不需要修改 Omarchy 的 shell。
 2. **Rime 組字小工具**：`configs/quickshell/copy0401.rime-go` 是標準的 Quickshell
    bar-widget 外掛，以 `FileView` 監看 `/dev/shm/omarchy-rime-go-bar.json`。
-   這個小工具就是輸入法的候選字視窗：候選字固定顯示在列上，不使用游標旁的
-   浮動視窗。行為跟著方案走：
+   這個小工具就是輸入法的候選字視窗，有三種顯示模式（主控台「選項」頁「Candidate window」三選一，寫入 ~/.config/omarchy-rime-go/bar.json 的 candidateWindow）：
+    - bar（預設）：候選字與頁碼固定在列上，緊貼中／英按鈕（原始行為）
+    - docked：組字時在**屏幕下方中央**浮出固定候選窗，組字結束自動隱藏；窗內點候選可上屏、滾輪換頁
+    - floating：候選窗**跟隨游標**（Hyprland cursorMove IPC 即時定位），多螢幕時跟隨游標所在螢幕；組字結束自動隱藏
+    中／英按鈕永遠留在列上。行為跟著方案走：
    - 選字標籤用引擎回報的 `select_labels`——預設是 `1 2 3…`，方案設了
      `menu/alternative_select_keys` 時顯示那些鍵（如 `a s d f g`），
      每頁候選數用方案的 `menu/page_size`
