@@ -282,7 +282,9 @@ Omarchy v4 的列由 Quickshell 繪製，沒有 Waybar 的 `custom` 模組協定
    這個小工具就是輸入法的候選字視窗，有三種顯示模式（主控台「選項」頁「Candidate window」三選一，寫入 ~/.config/omarchy-rime-go/bar.json 的 candidateWindow）：
     - bar（預設）：候選字與頁碼固定在列上，緊貼中／英按鈕（原始行為）
     - docked：組字時在**屏幕下方中央**浮出固定候選窗，組字結束自動隱藏；窗內點候選可上屏、滾輪換頁
-    - floating：候選窗**跟隨游標**（Hyprland cursorMove IPC 即時定位），多螢幕時跟隨游標所在螢幕；組字結束自動隱藏
+    - floating：候選窗**跟隨游標**（每 100 ms 輪詢 `hyprctl cursorpos`；Quickshell
+      0.3.2 不轉發 cursorMove rawEvent，故無法事件驅動），多螢幕時跟隨游標所在螢幕；
+      組字結束自動隱藏
     中／英按鈕永遠留在列上。行為跟著方案走：
    - 選字標籤用引擎回報的 `select_labels`——預設是 `1 2 3…`，方案設了
      `menu/alternative_select_keys` 時顯示那些鍵（如 `a s d f g`），
