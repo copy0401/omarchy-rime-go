@@ -197,14 +197,13 @@ BarWidget {
     // here in bar mode.
     Repeater {
       // An integer model makes modelData the index; hand the Repeater the
-      // candidate strings so modelData is the text.
+      // candidate strings so modelData is the text.  The delegate is the
+      // CandidateItem component itself — declaring `required` properties in
+      // a delegate wrapper would shadow them and leave them uninitialized.
       model: root.composing && root.candidateMode === "bar"
         ? root.candidates.slice(0, root.shownCount) : []
 
-      delegate: CandidateItem {
-        required property int index
-        required property var modelData
-      }
+      delegate: CandidateItem {}
     }
 
     Text {
@@ -389,10 +388,7 @@ BarWidget {
         Repeater {
           model: root.composing ? root.candidates.slice(0, root.shownCount) : []
 
-          delegate: CandidateItem {
-            required property int index
-            required property var modelData
-          }
+          delegate: CandidateItem {}
         }
 
         Text {
