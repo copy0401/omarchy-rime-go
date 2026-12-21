@@ -303,6 +303,16 @@ BarWidget {
     readonly property var windowScreen: {
       var barScreen = root.QsWindow ? root.QsWindow.window.screen : null
       if (root.candidateMode !== "floating") return barScreen
+      // Follow the monitor the pointer is actually on, looked up from the
+      // polled cursor position rather than the focused monitor (which can
+      // differ when typing in one window and pointing at another).  Falls
+      // back to the focused monitor, then the bar's screen.
+      var screens = Quickshell.screens
+      for (var i = 0; i < screens.length; i++) {
+        var s = screens[i]
+        if (cursorX >= s.x && cursorX < s.x + s.width
+            && cursorY >= s.y && cursorY < s.y + s.height) return s
+      }
       var cursorScreen = Hyprland.focusedMonitor ? screenForName(Hyprland.focusedMonitor.name) : null
       return cursorScreen || barScreen
     }
@@ -316,47 +326,73 @@ BarWidget {
       return null
     }
 
-    // The cursor position, tracked from Hyprland's cursorMove IPC events so
-    // the floating window follows the pointer live, across monitors.  The
-    // event data is "x,y" (and, on newer Hyprland, extra fields after the
-    // second comma), so the first comma splits the coordinate pair.  The
-    // coordinates are physical pixels in the global workspace; the layer
-    // surface below works in logical Qt coordinates, so the card position
-    // divides them by the screen's devicePixelRatio.
+    // The cursor position, polled from Hyprland with `hyprctl cursorpos`.
+    // Quickshell 0.3.2 does not forward Hyprland's cursorMove events to
+    // onRawEvent (the binary has no handler for them), so event-driven
+    // tracking is impossible and polling is the only way to follow the
+    // pointer.  The coordinates come back in Hyprland's logical pixels,
+    // which match the layer surface's coordinate space, so they are used
+    // directly.  The poll runs only while composing in floating mode (the
+    // pointer barely moves while typing, so 100 ms is plenty) and stops as
+    // soon as the window hides.
     property real cursorX: 0
     property real cursorY: 0
-    Connections {
-      target: Hyprland
-      function onRawEvent(event) {
-        var name = event ? String(event.name) : ""
-        if (name !== "cursorMove") return
-        var data = String(event.data || "")
-        var comma = data.indexOf(",")
-        if (comma <= 0) return
-        var second = data.indexOf(",", comma + 1)
-        var end = second < 0 ? data.length : second
-        cursorX = Number(data.slice(0, comma))
-        cursorY = Number(data.slice(comma + 1, end))
+    // Reactive, not a change handler: visible can already be true when the
+    // component loads (the state file may hold a composing page), and
+    // onVisibleChanged would never fire in that case, leaving the cursor
+    // un-polled and the card clamped to the top-left corner.
+    readonly property bool polling: visible && root.candidateMode === "floating"
+
+    Process {
+      id: cursorProc
+      command: ["hyprctl", "cursorpos", "-j"]
+      stdout: StdioCollector {
+        waitForEnd: true
+        onStreamFinished: {
+          try {
+            var obj = JSON.parse(text)
+            var x = Number(obj.x || 0)
+            var y = Number(obj.y || 0)
+            if (x !== candidateWindow.cursorX) candidateWindow.cursorX = x
+            if (y !== candidateWindow.cursorY) candidateWindow.cursorY = y
+          } catch (error) {
+            // Non-JSON output or a missing hyprctl; keep the last position.
+          }
+        }
+      }
+    }
+
+    // A plain timer schedules each poll: if the previous hyprctl call is
+    // still running the timer simply skips a tick, which avoids the reentrancy
+    // problem of restarting a Process from its own exited handler.  The
+    // interval only runs while the floating window is up, and it also fires
+    // shortly after the window first shows so the position is never left at
+    // the top-left default.
+    Timer {
+      id: cursorTimer
+      interval: 100
+      repeat: true
+      running: candidateWindow.polling
+      onTriggered: {
+        if (!cursorProc.running) cursorProc.running = true
       }
     }
 
     // Where the card sits.  Docked: bottom centre of the window's screen.
     // Floating: at the cursor, with a small gap below it so the card does
-    // not sit under the pointer.  The cursor position is global physical
-    // pixels; the layer surface spans one screen in logical coordinates, so
-    // the card is positioned relative to that screen's top-left corner after
-    // dividing by the screen's scale, then clamped so it never falls off the
-    // edge.
-    readonly property real dpr: screen ? (screen.devicePixelRatio > 0 ? screen.devicePixelRatio : 1) : 1
+    // not sit under the pointer.  The cursor position and the layer surface
+    // share Hyprland's logical coordinate space; the card is positioned
+    // relative to the screen's top-left corner, then clamped so it never
+    // falls off the edge.
     readonly property real cardX: {
       var x = 0
-      if (root.candidateMode === "floating") x = cursorX / dpr - (screen ? screen.x : 0)
+      if (root.candidateMode === "floating") x = cursorX - (screen ? screen.x : 0)
       else x = (screen ? screen.width : 0) / 2 - card.implicitWidth / 2
       return Math.max(6, Math.min(x, (screen ? screen.width : 0) - card.implicitWidth - 6))
     }
     readonly property real cardY: {
       var y = 0
-      if (root.candidateMode === "floating") y = cursorY / dpr - (screen ? screen.y : 0) + 16
+      if (root.candidateMode === "floating") y = cursorY - (screen ? screen.y : 0) + 16
       else y = (screen ? screen.height : 0) - card.implicitHeight - 32
       return Math.max(6, Math.min(y, (screen ? screen.height : 0) - card.implicitHeight - 6))
     }
