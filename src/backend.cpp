@@ -389,12 +389,12 @@ void Backend::resetBarFont() {
 
 // The candidate window mode controls where the bar widget shows the Rime
 // candidates: in the bar itself (bar), in a fixed window at the bottom center
-// of the screen (docked), or in a floating window that follows the cursor
-// (floating).  The widget is a separate program, so the choice is persisted
-// in bar.json for it to read.
+// of the screen (docked), in a floating window that follows the cursor
+// (floating), or nowhere at all (none).  The widget is a separate program, so
+// the choice is persisted in bar.json for it to read.
 void Backend::setBarCandidateWindow(const QString &mode) {
     if (mode != QStringLiteral("bar") && mode != QStringLiteral("docked")
-        && mode != QStringLiteral("floating"))
+        && mode != QStringLiteral("floating") && mode != QStringLiteral("none"))
         return;
     if (mode == m_barCandidateWindow)
         return;

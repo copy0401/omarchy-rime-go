@@ -15,6 +15,7 @@ import qs.Ui
 //              (the original behaviour)
 //   docked   - in a fixed window at the bottom centre of the screen
 //   floating - in a window that follows the cursor
+//   none     - nowhere; only the middle/English badge stays on the bar
 // The docked and floating windows show only while composing and hide as soon
 // as the composition ends.  The candidate the engine has selected (space would
 // commit it) is underlined in the theme accent colour, the selection labels
@@ -52,10 +53,13 @@ BarWidget {
   readonly property bool ready: composing || ascii || input.class === "idle"
 
   // Where the candidates appear: "bar" (in this widget, the default),
-  // "docked" (a fixed window at the bottom centre of the screen) or
-  // "floating" (a window that follows the cursor).  The console persists the
-  // choice in bar.json; an empty or missing value means the bar.
+  // "docked" (a fixed window at the bottom centre of the screen),
+  // "floating" (a window that follows the cursor) or "none" (hidden
+  // everywhere; the badge stays).  The console persists the choice in
+  // bar.json; an empty or missing value means the bar.
   readonly property string candidateMode: String(barSettings.candidateWindow || "bar")
+  readonly property bool candidatesInBar: candidateMode === "bar"
+  readonly property bool candidatePanelActive: candidateMode === "docked" || candidateMode === "floating"
 
   // Candidates per page: the engine's page_size, capped by the widget
   // setting.  The candidate list from the daemon is one page already.
@@ -200,14 +204,14 @@ BarWidget {
       // candidate strings so modelData is the text.  The delegate is the
       // CandidateItem component itself — declaring `required` properties in
       // a delegate wrapper would shadow them and leave them uninitialized.
-      model: root.composing && root.candidateMode === "bar"
+      model: root.composing && root.candidatesInBar
         ? root.candidates.slice(0, root.shownCount) : []
 
       delegate: CandidateItem {}
     }
 
     Text {
-      visible: root.paging && root.candidateMode === "bar"
+      visible: root.paging && root.candidatesInBar
       // Where you are in the candidate list: ‹1/2› with current and total pages.
       text: "‹" + root.page + "/" + root.totalPages + "›"
       color: "#000000"
@@ -272,7 +276,7 @@ BarWidget {
   // The docked / floating candidate window.  Shows only while composing, in
   // "docked" mode fixed at the bottom centre of the screen, in "floating"
   // mode following the cursor (which may move between monitors).  In "bar"
-  // mode this window never maps.
+  // and "none" modes this window never maps.
   //
   // The window spans one screen as a fullscreen layer-shell overlay and the
   // candidate card is positioned inside it.  `mask` limits the clickable
@@ -281,7 +285,7 @@ BarWidget {
   // typed into.
   PanelWindow {
     id: candidateWindow
-    visible: root.ready && root.composing && root.candidateMode !== "bar"
+    visible: root.ready && root.composing && root.candidatePanelActive
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     focusable: false

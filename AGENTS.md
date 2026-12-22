@@ -228,12 +228,13 @@ omarchy-rime-go/
 - [x] `omarchy-rime --select <n>` 點擊候選直接上屏、`--page next|back` 滾輪換頁
       （沒有組字時 `--page` 是 no-op）
 - [x] 列上「中／英」按鈕左鍵可切換中／英模式（`--toggle-ascii`）、右鍵開主控台
-- [x] 候選視窗三模式（`bar.json` 的 `candidateWindow`，主控台設定頁面三選一）：
+- [x] 候選視窗四模式（`bar.json` 的 `candidateWindow`，主控台「候選視窗」四選一）：
   - `bar`：候選字與頁碼留在列上（原行為）
   - `docked`：組字時在屏幕下方中央浮出固定候選窗，組字結束自動隱藏；
         窗內點候選可上屏、滾輪換頁；中／英按鈕永遠留在列上
   - `floating`：候選窗跟隨游標（每 100 ms 輪詢 `hyprctl cursorpos`；
         Quickshell 0.3.2 不轉發 cursorMove rawEvent），多螢幕時跟隨游標所在螢幕
+  - `none`：候選視窗均不顯示，只保留列上的中／英按鈕
 - [ ] `docked`／`floating` 候選窗在多螢幕、不同縮放（DPR）下實際人工實測
 - [x] fcitx5 搶走席位或守護程式停止時小工具隱藏（`class: "error"`），恢復後重現
 - [x] `takeover.sh` mask fcitx5 後，fcitx5 不再每兩秒重啟搶席位
