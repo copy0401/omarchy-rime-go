@@ -14,9 +14,10 @@ import qs.Ui
 //   bar      - in the bar itself, next to the middle/English button
 //              (the original behaviour)
 //   docked   - in a fixed window at the bottom centre of the screen
+//   top      - in a fixed window at the top centre of the screen
 //   floating - in a window that follows the cursor
 //   none     - nowhere; only the middle/English badge stays on the bar
-// The docked and floating windows show only while composing and hide as soon
+// The docked, top and floating windows show only while composing and hide as soon
 // as the composition ends.  The candidate the engine has selected (space would
 // commit it) is underlined in the theme accent colour, the selection labels
 // are the ones the engine reports (digits, or a schema's alternative select
@@ -54,12 +55,13 @@ BarWidget {
 
   // Where the candidates appear: "bar" (in this widget, the default),
   // "docked" (a fixed window at the bottom centre of the screen),
+  // "top" (a fixed window at the top centre),
   // "floating" (a window that follows the cursor) or "none" (hidden
   // everywhere; the badge stays).  The console persists the choice in
   // bar.json; an empty or missing value means the bar.
   readonly property string candidateMode: String(barSettings.candidateWindow || "bar")
   readonly property bool candidatesInBar: candidateMode === "bar"
-  readonly property bool candidatePanelActive: candidateMode === "docked" || candidateMode === "floating"
+  readonly property bool candidatePanelActive: candidateMode === "docked" || candidateMode === "top" || candidateMode === "floating"
 
   // Candidates per page: the engine's page_size, capped by the widget
   // setting.  The candidate list from the daemon is one page already.
@@ -273,10 +275,11 @@ BarWidget {
     }
   }
 
-  // The docked / floating candidate window.  Shows only while composing, in
-  // "docked" mode fixed at the bottom centre of the screen, in "floating"
-  // mode following the cursor (which may move between monitors).  In "bar"
-  // and "none" modes this window never maps.
+  // The docked / top / floating candidate window.  Shows only while
+  // composing, in "docked" mode fixed at the bottom centre of the screen,
+  // in "top" mode fixed at the top centre, and in "floating" mode following
+  // the cursor (which may move between monitors).  In "bar" and "none"
+  // modes this window never maps.
   //
   // The window spans one screen as a fullscreen layer-shell overlay and the
   // candidate card is positioned inside it.  `mask` limits the clickable
@@ -383,11 +386,11 @@ BarWidget {
     }
 
     // Where the card sits.  Docked: bottom centre of the window's screen.
-    // Floating: at the cursor, with a small gap below it so the card does
-    // not sit under the pointer.  The cursor position and the layer surface
-    // share Hyprland's logical coordinate space; the card is positioned
-    // relative to the screen's top-left corner, then clamped so it never
-    // falls off the edge.
+    // Top: top centre.  Floating: at the cursor, with a small gap below it
+    // so the card does not sit under the pointer.  The cursor position and
+    // the layer surface share Hyprland's logical coordinate space; the card
+    // is positioned relative to the screen's top-left corner, then clamped
+    // so it never falls off the edge.
     readonly property real cardX: {
       var x = 0
       if (root.candidateMode === "floating") x = cursorX - (screen ? screen.x : 0)
@@ -396,8 +399,12 @@ BarWidget {
     }
     readonly property real cardY: {
       var y = 0
-      if (root.candidateMode === "floating") y = cursorY - (screen ? screen.y : 0) + 16
-      else y = (screen ? screen.height : 0) - card.implicitHeight - 32
+      if (root.candidateMode === "floating")
+        y = cursorY - (screen ? screen.y : 0) + 16
+      else if (root.candidateMode === "top")
+        y = 32
+      else
+        y = (screen ? screen.height : 0) - card.implicitHeight - 32
       return Math.max(6, Math.min(y, (screen ? screen.height : 0) - card.implicitHeight - 6))
     }
 

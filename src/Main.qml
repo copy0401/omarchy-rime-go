@@ -191,19 +191,20 @@ ApplicationWindow {
                     model: [
                         { value: "bar", label: qsTr("In bar") },
                         { value: "docked", label: qsTr("Docked") },
+                        { value: "top", label: qsTr("Top") },
                         { value: "floating", label: qsTr("Floating") },
                         { value: "none", label: qsTr("Show none") }
                     ]
                     textRole: "label"
                     currentIndex: {
-                        var modes = ["bar", "docked", "floating", "none"]
+                        var modes = ["bar", "docked", "top", "floating", "none"]
                         var i = modes.indexOf(backend.barCandidateWindow)
                         return i < 0 ? 0 : i
                     }
                     onActivated: {
                         backend.setBarCandidateWindow(model[currentIndex].value)
                     }
-                    ToolTip.text: qsTr("Where the Rime candidates appear: in the bar, in a fixed window at the bottom of the screen, in a floating window that follows the cursor, or nowhere")
+                    ToolTip.text: qsTr("Where the Rime candidates appear: in the bar, in a fixed window at the bottom or top center of the screen, in a floating window that follows the cursor, or nowhere")
                     ToolTip.visible: hovered
                     ToolTip.delay: 400
                 }
