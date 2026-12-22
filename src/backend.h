@@ -108,7 +108,8 @@ public:
     Q_INVOKABLE void setBarFontSize(int size);
     Q_INVOKABLE void setInlineMode(const QString &mode);
     Q_INVOKABLE void setBarCandidateWindow(const QString &mode);
-    Q_INVOKABLE void resetBarFont();
+    Q_INVOKABLE void resetBarFontFamily();
+    Q_INVOKABLE void resetBarFontSize();
 
 signals:
     void stateChanged();

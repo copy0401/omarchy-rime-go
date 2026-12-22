@@ -9,12 +9,13 @@ ApplicationWindow {
     id: win
 
     width: 760
-    height: 380
-    minimumWidth: 720
-    minimumHeight: 340
+    height: 420
+    minimumWidth: 700
+    minimumHeight: 400
     visible: true
     title: qsTr("Rime Console")
     color: theme.background
+    font.pixelSize: 16
 
     Material.theme: theme.dark ? Material.Dark : Material.Light
     Material.accent: theme.accent
@@ -35,7 +36,7 @@ ApplicationWindow {
             Text {
                 text: qsTr("Rime Console")
                 color: theme.foreground
-                font.pixelSize: 20
+                font.pixelSize: 16
                 font.weight: Font.DemiBold
             }
 
@@ -44,11 +45,12 @@ ApplicationWindow {
             // Open the Rime user data directory
             Button {
                 text: qsTr("Open user Rime folder")
-                Layout.preferredHeight: 34
-                font.pixelSize: 12
+                Layout.preferredHeight: 36
+                font.pixelSize: 16
                 contentItem: Text {
                     text: parent.text
                     color: "#000000"
+                    font.pixelSize: 16
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }
@@ -69,11 +71,12 @@ ApplicationWindow {
             Button {
                 text: backend.deploying ? qsTr("Deploying…") : qsTr("Redeploy")
                 enabled: backend.ready && !backend.deploying
-                Layout.preferredHeight: 34
-                font.pixelSize: 12
+                Layout.preferredHeight: 36
+                font.pixelSize: 16
                 contentItem: Text {
                     text: parent.text
                     color: "#000000"
+                    font.pixelSize: 16
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }
@@ -108,15 +111,16 @@ ApplicationWindow {
                 Text {
                     text: qsTr("Schema switch")
                     color: theme.muted
-                    font.pixelSize: 12
-                    Layout.preferredWidth: 84
+                    font.pixelSize: 16
+                    Layout.preferredWidth: 130
                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                 }
 
                 ComboBox {
                     id: schemaCombo
-                    Layout.preferredWidth: 280
-                    Layout.preferredHeight: 32
+                    Layout.preferredWidth: 300
+                    Layout.preferredHeight: 36
+                    font.pixelSize: 16
                     focusPolicy: Qt.NoFocus
                     model: backend.schemas
                     textRole: "name"
@@ -139,15 +143,16 @@ ApplicationWindow {
                 Text {
                     text: qsTr("Inline mode")
                     color: theme.muted
-                    font.pixelSize: 12
-                    Layout.preferredWidth: 84
+                    font.pixelSize: 16
+                    Layout.preferredWidth: 130
                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                 }
 
                 ComboBox {
                     id: inlineModeCombo
-                    Layout.preferredWidth: 180
-                    Layout.preferredHeight: 32
+                    Layout.preferredWidth: 200
+                    Layout.preferredHeight: 36
+                    font.pixelSize: 16
                     focusPolicy: Qt.NoFocus
                     model: [
                         { value: "composition", label: qsTr("Code") },
@@ -172,15 +177,16 @@ ApplicationWindow {
                 Text {
                     text: qsTr("Candidate window")
                     color: theme.muted
-                    font.pixelSize: 12
-                    Layout.preferredWidth: 84
+                    font.pixelSize: 16
+                    Layout.preferredWidth: 130
                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                 }
 
                 ComboBox {
                     id: candidateWindowCombo
-                    Layout.preferredWidth: 180
-                    Layout.preferredHeight: 32
+                    Layout.preferredWidth: 200
+                    Layout.preferredHeight: 36
+                    font.pixelSize: 16
                     focusPolicy: Qt.NoFocus
                     model: [
                         { value: "bar", label: qsTr("In bar") },
@@ -202,12 +208,12 @@ ApplicationWindow {
                     ToolTip.delay: 400
                 }
 
-                // ---------- Font settings ----------
+                // ---------- Font family ----------
                 Text {
                     text: qsTr("Font settings")
                     color: theme.muted
-                    font.pixelSize: 12
-                    Layout.preferredWidth: 84
+                    font.pixelSize: 16
+                    Layout.preferredWidth: 130
                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
                 }
 
@@ -215,16 +221,11 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     spacing: 8
 
-                    Text {
-                        text: qsTr("Font family")
-                        color: theme.muted
-                        font.pixelSize: 12
-                    }
-
                     ComboBox {
                         id: fontFamilyCombo
-                        Layout.preferredWidth: 230
-                        Layout.preferredHeight: 32
+                        Layout.preferredWidth: 300
+                        Layout.preferredHeight: 36
+                        font.pixelSize: 16
                         focusPolicy: Qt.NoFocus
                         // concat(), not "+": [""] + array stringifies both sides and
                         // would turn the model into one item per character.
@@ -301,6 +302,7 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     Layout.margins: 6
                                     Layout.bottomMargin: 4
+                                    font.pixelSize: 16
                                     placeholderText: qsTr("Filter fonts…")
                                     onTextChanged: fontFamilyCombo.fontFilter = text
                                 }
@@ -322,6 +324,7 @@ ApplicationWindow {
                                         required property var modelData
                                         required property int index
                                         width: fontList.width
+                                        font.pixelSize: 16
                                         text: modelData === "" ? qsTr("Theme font (auto)") : modelData
                                         highlighted: fontList.currentIndex === index
                                         onClicked: {
@@ -336,17 +339,52 @@ ApplicationWindow {
                         }
                     }
 
-                    Text {
-                        text: qsTr("Font size")
-                        color: theme.muted
-                        font.pixelSize: 12
-                        Layout.leftMargin: 6
+                    // Reset the font family
+                    Button {
+                        text: qsTr("Reset")
+                        Layout.preferredHeight: 36
+                        font.pixelSize: 16
+                        contentItem: Text {
+                            text: parent.text
+                            color: "#000000"
+                            font.pixelSize: 16
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        background: Rectangle {
+                            color: "#FFFFFF"
+                            antialiasing: true
+                            border.width: 1
+                            border.color: "#d0d7de"
+                            radius: 6
+                        }
+                        onClicked: backend.resetBarFontFamily()
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Reset font")
+                        ToolTip.delay: 400
                     }
+
+                    Item { Layout.fillWidth: true }
+                }
+
+                // ---------- Font size ----------
+                Text {
+                    text: qsTr("Font family")
+                    color: theme.muted
+                    font.pixelSize: 16
+                    Layout.preferredWidth: 130
+                    Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
 
                     SpinBox {
                         id: fontSizeSpin
-                        Layout.preferredWidth: 92
-                        Layout.preferredHeight: 32
+                        Layout.preferredWidth: 120
+                        Layout.preferredHeight: 36
+                        font.pixelSize: 16
                         focusPolicy: Qt.NoFocus
                         from: 0
                         to: 32
@@ -360,13 +398,15 @@ ApplicationWindow {
                         ToolTip.delay: 400
                     }
 
+                    // Reset the font size
                     Button {
                         text: qsTr("Reset")
-                        Layout.preferredHeight: 32
-                        font.pixelSize: 12
+                        Layout.preferredHeight: 36
+                        font.pixelSize: 16
                         contentItem: Text {
                             text: parent.text
                             color: "#000000"
+                            font.pixelSize: 16
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                         }
@@ -377,7 +417,10 @@ ApplicationWindow {
                             border.color: "#d0d7de"
                             radius: 6
                         }
-                        onClicked: backend.resetBarFont()
+                        onClicked: backend.resetBarFontSize()
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Reset font size")
+                        ToolTip.delay: 400
                     }
 
                     Item { Layout.fillWidth: true }

@@ -378,10 +378,15 @@ void Backend::setInlineModeValue(const QString &mode) {
     }
 }
 
-void Backend::resetBarFont() {
+void Backend::resetBarFontFamily() {
     m_barFontFamily.clear();
-    m_barFontSize = 0;
     QSettings().remove("barFontFamily");
+    writeBarSettings();
+    emit stateChanged();
+}
+
+void Backend::resetBarFontSize() {
+    m_barFontSize = 0;
     QSettings().remove("barFontSize");
     writeBarSettings();
     emit stateChanged();

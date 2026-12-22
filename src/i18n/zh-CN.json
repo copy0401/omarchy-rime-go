@@ -95,5 +95,7 @@
   "librime is not available": "找不到 librime",
   "Rime shared data not found at %1": "找不到 Rime 共享数据：%1",
   "Cannot create %1": "无法创建 %1",
-  "Could not create a Rime session": "无法创建 Rime 会话"
+  "Could not create a Rime session": "无法创建 Rime 会话",
+  "Reset font": "重置字体",
+  "Reset font size": "重置字体大小"
 }

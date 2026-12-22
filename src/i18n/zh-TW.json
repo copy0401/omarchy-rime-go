@@ -25,9 +25,9 @@
   "Inline style": "內聯樣式",
   "Inline mode": "內聯模式",
   "Schema switch": "方案切換",
-  "Font settings": "字體設定",
-  "Font family": "字體選擇",
-  "Font size": "字體大小",
+  "Font settings": "字型設定",
+  "Font family": "字型選擇",
+  "Font size": "字型大小",
   "Rime Console": "Rime 主控台",
   "Candidate window": "候選視窗",
   "In bar": "顯示在列上",
@@ -95,5 +95,7 @@
   "librime is not available": "找不到 librime",
   "Rime shared data not found at %1": "找不到 Rime 共用資料：%1",
   "Cannot create %1": "無法建立 %1",
-  "Could not create a Rime session": "無法建立 Rime 工作階段"
+  "Could not create a Rime session": "無法建立 Rime 工作階段",
+  "Reset font": "重設字型",
+  "Reset font size": "重設字型大小"
 }
