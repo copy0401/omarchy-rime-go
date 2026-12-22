@@ -3,15 +3,17 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 
-// A single-page Rime input console.  One test field, the candidate strip,
-// the committed output, and the bar-widget font settings.  No tab navigation.
+// A single-page Rime console: the schema controls and the bar-widget
+// settings.  The test field, candidate strip, and committed output were
+// removed from the console; input itself lives in the daemon and the bar
+// widget.
 ApplicationWindow {
     id: win
 
     width: 860
-    height: 520
+    height: 150
     minimumWidth: 720
-    minimumHeight: 420
+    minimumHeight: 130
     visible: true
     title: qsTr("Rime Input Console")
     color: theme.background
@@ -21,8 +23,6 @@ ApplicationWindow {
     Material.roundedScale: theme.radius
 
     Shortcut { sequence: "Ctrl+Q"; context: Qt.ApplicationShortcut; onActivated: Qt.quit() }
-
-    onActiveChanged: if (active) inputField.forceActiveFocus()
 
     ColumnLayout {
         anchors.fill: parent
@@ -60,7 +60,6 @@ ApplicationWindow {
                 onActivated: {
                     if (currentIndex >= 0 && currentIndex < model.length)
                         backend.selectSchema(model[currentIndex].id)
-                    inputField.forceActiveFocus()
                 }
                 ToolTip.text: qsTr("Input schema")
             }
@@ -111,253 +110,6 @@ ApplicationWindow {
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("Open the Rime user data directory (%1)").arg(backend.userDataDir)
                 ToolTip.delay: 400
-            }
-        }
-
-        // ---------- "中" ASCII toggle + test input field ----------
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8
-
-            // "中"/"A" ASCII mode toggle button (black text, white
-            // background, black border — matching the other console buttons).
-            Button {
-                id: asciiToggle
-                text: backend.asciiMode ? "A" : "中"
-                Layout.preferredWidth: 44
-                Layout.preferredHeight: 44
-                font.pixelSize: 16
-                font.weight: Font.DemiBold
-                contentItem: Text {
-                    text: parent.text
-                    color: "#000000"
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
-                background: Rectangle {
-                    color: "#FFFFFF"
-                    antialiasing: true
-                    border.width: 1
-                    border.color: "#d0d7de"
-                    radius: 8
-                }
-                onClicked: backend.setAsciiMode(!backend.asciiMode)
-                ToolTip.visible: hovered
-                ToolTip.text: backend.asciiMode
-                    ? qsTr("Switch to Chinese mode")
-                    : qsTr("Switch to ASCII mode")
-                ToolTip.delay: 400
-            }
-
-            // ---------- Single-line test input field ----------
-            Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 44
-            radius: 8
-            color: theme.input
-            border.width: 1
-            border.color: inputField.activeFocus ? theme.accent : theme.border
-
-            Text {
-                id: inputPlaceholder
-                anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 14
-                verticalAlignment: Text.AlignVCenter
-                visible: !backend.composing && !backend.asciiMode
-                text: qsTr("Type pinyin, bopomofo, cangjie, or your schema's input here")
-                color: theme.muted
-                font.pixelSize: 16
-                elide: Text.ElideRight
-            }
-
-            Text {
-                id: inputText
-                anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 14
-                verticalAlignment: Text.AlignVCenter
-                text: backend.composing ? backend.preedit : ""
-                color: backend.composing ? theme.foreground : theme.muted
-                font.pixelSize: 20
-                font.weight: Font.Medium
-                elide: Text.ElideRight
-            }
-
-            // ASCII indicator inside the field
-            Text {
-                visible: backend.asciiMode && !backend.composing
-                anchors.right: parent.right
-                anchors.rightMargin: 14
-                anchors.verticalCenter: parent.verticalCenter
-                text: qsTr("ASCII")
-                color: theme.muted
-                font.pixelSize: 11
-                font.weight: Font.Medium
-            }
-
-            // Blinking caret when composing
-            Rectangle {
-                id: caret
-                visible: backend.composing && inputField.activeFocus
-                width: 2
-                height: 22
-                color: theme.accent
-                anchors.verticalCenter: parent.verticalCenter
-                x: Math.min(inputText.implicitWidth + 16, parent.width - 24)
-                SequentialAnimation on opacity {
-                    running: backend.composing
-                    loops: Animation.Infinite
-                    NumberAnimation { to: 0; duration: 530; easing.type: Easing.InOutQuad }
-                    NumberAnimation { to: 1; duration: 530; easing.type: Easing.InOutQuad }
-                }
-            }
-
-            // Focus / key handling
-            Item {
-                id: inputField
-                anchors.fill: parent
-                focus: true
-                activeFocusOnTab: false
-
-                Keys.onPressed: (event) => {
-                    if (!event.isAutoRepeat)
-                        backend.pressKey(event.key, event.text, event.modifiers)
-                    event.accepted = true
-                }
-
-                TapHandler { onTapped: inputField.forceActiveFocus() }
-            }
-            }
-        }
-
-        // ---------- Candidates ----------
-        Frame {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 56
-            background: Rectangle {
-                color: theme.card
-                radius: 8
-                border.width: 1
-                border.color: theme.border
-            }
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.margins: 8
-                spacing: 6
-
-                ToolButton {
-                    id: btnPrevPage
-                    text: "‹"
-                    enabled: backend.candidates.length > 0
-                    onClicked: { backend.previousPage(); inputField.forceActiveFocus() }
-                }
-
-                ListView {
-                    id: candidateList
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    orientation: ListView.Horizontal
-                    spacing: 6
-                    clip: true
-                    interactive: false
-                    model: backend.candidates
-
-                    delegate: Rectangle {
-                        required property int index
-                        required property var modelData
-
-                        width: Math.max(64, tileRow.implicitWidth + 28)
-                        height: candidateList.height
-                        radius: 6
-                        color: index === backend.highlightedCandidate ? theme.accent : theme.input
-                        border.width: index === backend.highlightedCandidate ? 0 : 1
-                        border.color: theme.border
-
-                        RowLayout {
-                            id: tileRow
-                            anchors.centerIn: parent
-                            spacing: 6
-                            Text {
-                                text: modelData.label
-                                color: index === backend.highlightedCandidate ? theme.accentForeground : theme.muted
-                                font.pixelSize: 10
-                                opacity: 0.85
-                            }
-                            Text {
-                                text: modelData.text
-                                color: index === backend.highlightedCandidate ? theme.accentForeground : theme.foreground
-                                font.pixelSize: 20
-                                font.weight: Font.Medium
-                            }
-                            Text {
-                                visible: modelData.comment !== ""
-                                text: modelData.comment
-                                color: index === backend.highlightedCandidate ? theme.accentForeground : theme.muted
-                                font.pixelSize: 10
-                                opacity: 0.7
-                                elide: Text.ElideRight
-                                Layout.maximumWidth: 90
-                            }
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: { backend.selectCandidate(index); inputField.forceActiveFocus() }
-                        }
-                    }
-                }
-
-                ToolButton {
-                    id: btnNextPage
-                    text: "›"
-                    enabled: backend.candidates.length > 0
-                    onClicked: { backend.nextPage(); inputField.forceActiveFocus() }
-                }
-
-                Text {
-                    visible: backend.candidates.length > 0 && !backend.isLastPage
-                    Layout.alignment: Qt.AlignVCenter
-                    text: "‹" + backend.pageNo + "/" + backend.totalPages + "›"
-                    color: theme.muted
-                    font.pixelSize: 11
-                }
-            }
-        }
-
-        // ---------- Committed output (single line) ----------
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.minimumHeight: 80
-            radius: 8
-            color: theme.card
-            border.width: 1
-            border.color: theme.border
-
-            Flickable {
-                id: outputFlick
-                anchors.fill: parent
-                anchors.margins: 12
-                contentWidth: width
-                contentHeight: outputText.height
-                clip: true
-
-                Text {
-                    id: outputText
-                    width: outputFlick.width
-                    text: backend.committedText.length > 0
-                          ? backend.committedText
-                          : qsTr("Nothing committed yet. Type above and press Space.")
-                    color: backend.committedText.length > 0 ? theme.foreground : theme.muted
-                    font.pixelSize: 15
-                    lineHeight: 1.3
-                    wrapMode: Text.WrapAnywhere
-                }
-
-                ScrollBar.vertical: ScrollBar { }
             }
         }
 

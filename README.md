@@ -1,8 +1,8 @@
 # omarchy-rime-go
 
 **Rime 輸入法主控台**，為 Omarchy（Hyprland + Quickshell）而寫的 Qt 6 / QML 桌面應用。
-它直接連結 `librime`，在同一個視窗裡提供真實的 Rime 組字、候選字、上屏、方案切換與部署，
-並把輸入狀態發布給 Quickshell。介面跟隨 Omarchy 主題與語言即時切換，鍵盤優先。
+它直接連結 `librime`，在同一個視窗裡管理 Rime 方案選擇、重新部署，以及列上候選視窗、
+字體與內聯顯示等設定，並把設定發布給 Quickshell。介面跟隨 Omarchy 主題與語言即時切換。
 
 同 repo 內另有 `omarchy-rime` 守護程式（Go + cgo）：它是真正的全域輸入法，
 以 Wayland `input-method-v2` 與 X11 XIM 兩個後端取代 `fcitx5`。
@@ -11,19 +11,19 @@
 
 ![Rime 輸入法主控台（深色）](docs/screenshot-dark.png)
 
-> **目前的定位**：Qt 主控台是 `librime` 的可操作測試台（console / bench）；
-> `omarchy-rime` 守護程式則負責全域焦點，兩者共用同一套 Rime 引擎封裝與 Quickshell 契約。
+> **目前的定位**：Qt 主控台是 Rime 的方案與列上設定介面（方案切換、重新部署、候選視窗／字體設定）；
+> `omarchy-rime` 守護程式則負責全域焦點與實際輸入，兩者共用同一套 Rime 引擎封裝與 Quickshell 契約。
 > 全域輸入已可由 `omarchy-rime` 接管（Wayland 與 X11／Xwayland 皆已實測），
 > `scripts/takeover.sh` 可停用 `fcitx5` 並切換環境變數。
 
 ## 功能
 
-- **真實的 Rime 引擎**：內嵌 `librime`，不是模擬輸入。組字、候選、選字、上屏、換頁、ASCII 模式都是引擎實際行為。
-- **方案切換與部署**：列出 `rime-data` 中可用的方案，記住上次選擇；可重建使用者詞典。
+- **方案切換與部署**：內嵌 `librime`，列出 `rime-data` 中可用的方案，記住上次選擇；可重建使用者詞典。
+- **列上候選視窗與字體設定**：候選視窗位置（列上／固定底部／跟隨游標）、列上字體與字級、內聯顯示樣式與列上即時開關。
 - **跟隨 Omarchy**：深／淺色模式、強調色、圓角、語言（`zh-TW` / `zh-CN` / `en`）即時跟隨，無需重啟。
 - **Quickshell 整合**：以 JSON 發布 `text`、`alt`、`tooltip`、`class`（`idle` / `composing` / `ascii` / `error`）與 `preedit`、`candidates`、`schema`；Quickshell 以 `FileView` 監看狀態檔。
 - **工作階段診斷**：顯示 Wayland / X11、桌面名稱、`fcitx5`、Quickshell 與 Rime 守護程式是否執行。
-- **鍵盤優先**：`Space` 上屏、`1–9` 選字、`←` `→` 換頁、`Esc` 清除、`F1` 說明、`Ctrl+Q` 離開。
+- **快速關閉**：`Ctrl+Q` 離開主控台。
 
 ## 全域輸入法守護程式 `omarchy-rime`
 
@@ -147,9 +147,7 @@ omarchy-rime-uninstall --purge
 | `↑` / `↓` | 移動候選字游標 |
 | `Backspace` | 刪除組字中的一個字元 |
 | `Esc` | 清除組字 |
-| `Ctrl+Z` / `Ctrl+Shift+Z` | 復原 / 重做上屏文字 |
-| `F1` | 顯示或隱藏快速鍵說明 |
-| `Ctrl+Q` | 離開 |
+| `Ctrl+Q` | 離開主控台 |
 
 ## 建置
 
@@ -211,7 +209,7 @@ omarchy-rime-takeover
 
 | 指令 | 作用 |
 | --- | --- |
-| `omarchy-rime-go` | 開啟 Qt 主控台（測試台） |
+| `omarchy-rime-go` | 開啟 Qt 主控台（方案與設定） |
 | `omarchy-rime-takeover` | 接管：停 fcitx5、啟用守護程式、安裝列上小工具 |
 | `omarchy-rime-quickshell` | 只（重新）安裝／更新列上小工具 |
 | `omarchy-rime-restore-fcitx5` | 只解除接管，交還 fcitx5 |
@@ -244,17 +242,17 @@ omarchy plugin add https://github.com/copy0401/omarchy-rime-go --enable
 
 ## 使用
 
-主控台是 Rime 的**測試台／操作介面**，守護程式是**真正的全域輸入法**。兩者共用同一
+主控台是 Rime 的**方案與設定介面**，守護程式是**真正的全域輸入法**。兩者共用同一
 Rime 引擎與 Quickshell 契約。
 
-**開啟主控台**（測試輸入、切換方案、重新部署、調整列上字體／內聯樣式）：
+**開啟主控台**（切換方案、重新部署、調整候選視窗／列上字體／內聯樣式）：
 
 ```sh
 omarchy-rime-go            # 命令列直接執行
 # 或從應用程式啟動器（Super + Space）搜尋「Rime Console」
 ```
 
-主控台視窗開啟時鍵盤焦點自動進輸入框，直接輸入即可看到組字、候選與上屏。
+主控台只保留方案列與設定列；輸入與候選字由全域輸入法守護程式及列上小工具呈現。
 
 **使用全域輸入法**（取代 fcitx5，負責所有程式的焦點）：
 
@@ -279,7 +277,7 @@ Omarchy v4 的列由 Quickshell 繪製，沒有 Waybar 的 `custom` 模組協定
    `Super + Shift + I` 也會切換 Rime 方案，不需要修改 Omarchy 的 shell。
 2. **Rime 組字小工具**：`configs/quickshell/copy0401.rime-go` 是標準的 Quickshell
    bar-widget 外掛，以 `FileView` 監看 `/dev/shm/omarchy-rime-go-bar.json`。
-   這個小工具就是輸入法的候選字視窗，有三種顯示模式（主控台「選項」頁「Candidate window」三選一，寫入 ~/.config/omarchy-rime-go/bar.json 的 candidateWindow）：
+   這個小工具就是輸入法的候選字視窗，有三種顯示模式（主控台設定列「候選視窗」三選一，寫入 ~/.config/omarchy-rime-go/bar.json 的 candidateWindow）：
     - bar（預設）：候選字與頁碼固定在列上，緊貼中／英按鈕（原始行為）
     - docked：組字時在**屏幕下方中央**浮出固定候選窗，組字結束自動隱藏；窗內點候選可上屏、滾輪換頁
     - floating：候選窗**跟隨游標**（每 100 ms 輪詢 `hyprctl cursorpos`；Quickshell
@@ -294,7 +292,7 @@ Omarchy v4 的列由 Quickshell 繪製，沒有 Waybar 的 `custom` 模組協定
    - 換頁指示 `‹目前頁/總頁數›` 只在有多頁時出現。`RimeMenu.num_candidates`
      其實是**目前頁**的候選數，不是全部候選數；引擎因此用
      `candidate_list_begin/next/end` 走訪完整候選清單來計算總頁數
-   - 主控台「選項」可設定列上候選字的字體與字體大小；設定寫入
+   - 主控台設定列可設定列上候選字的字體與字體大小；設定寫入
      `~/.config/omarchy-rime-go/bar.json`，小工具以 `FileView` 監看並立即套用
    - 滑鼠：**點擊候選字直接上屏**、**滾輪換頁**（向上滾下一頁、向下滾上一頁）、
      badge 的**右鍵**開啟主控台（左鍵不做事，避免誤開視窗）
