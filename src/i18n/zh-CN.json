@@ -44,7 +44,7 @@
   "Auto": "自动",
   "Filter fonts…": "筛选字体…",
   "Font family for bar candidates": "任务栏候选词的字体",
-  "Font size (6–72)": "字体大小（6–72）",
+  "Font size (6–72; default follows the Omarchy system text size)": "字体大小（6–72；默认跟随 Omarchy 系统文字大小）",
   "Reset": "重置",
   "Bar: live": "任务栏：实时",
   "Bar: off": "任务栏：关闭",

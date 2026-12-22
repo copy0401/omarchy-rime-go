@@ -19,6 +19,46 @@
 
 #include "keymap.h"
 
+namespace {
+
+// The Omarchy desktop text size lives in ~/.config/omarchy/shell.toml under
+// [font] base-size; omarchy-display-text-size (and the settings UI) writes it
+// there.  It is the default font size for the bar candidates when the user has
+// not picked one in this console.  Without the file the shell's own default
+// (12 px) applies.
+int readOmarchyFontSize() {
+    const QString configDir = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation);
+    QFile file(QDir(configDir).filePath(QStringLiteral("omarchy/shell.toml")));
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+        return 12;
+    bool inFont = false;
+    while (!file.atEnd()) {
+        QString line = QString::fromUtf8(file.readLine()).trimmed();
+        if (line.startsWith(QLatin1Char('['))) {
+            const int close = line.indexOf(QLatin1Char(']'));
+            inFont = close > 1 && line.mid(1, close - 1).trimmed() == QStringLiteral("font");
+            continue;
+        }
+        if (!inFont)
+            continue;
+        const int eq = line.indexOf(QLatin1Char('='));
+        if (eq < 0 || line.left(eq).trimmed() != QStringLiteral("base-size"))
+            continue;
+        QString value = line.mid(eq + 1).trimmed();
+        const int hash = value.indexOf(QLatin1Char('#'));
+        if (hash >= 0)
+            value = value.left(hash).trimmed();
+        value.remove(QLatin1Char('"'));
+        value.remove(QLatin1Char('\''));
+        bool ok = false;
+        const int size = value.toInt(&ok);
+        return ok && size > 0 ? size : 12;
+    }
+    return 12;
+}
+
+} // namespace
+
 Backend::Backend(QObject *parent) : QObject(parent) {
     m_session = SessionInfoDetector::detect();
     m_fcitxRunning = SessionInfoDetector::processRunning("fcitx5");
@@ -43,6 +83,7 @@ Backend::Backend(QObject *parent) : QObject(parent) {
     QSettings settings;
     m_barFontFamily = settings.value("barFontFamily", "").toString();
     m_barFontSize = settings.value("barFontSize", 0).toInt();
+    m_omarchyFontSize = readOmarchyFontSize();
     m_inlineMode = settings.value("inlineMode", "composition").toString();
     m_barCandidateWindow = settings.value("barCandidateWindow", "bar").toString();
     m_fontFamilies.clear();
@@ -386,8 +427,9 @@ void Backend::resetBarFontFamily() {
 }
 
 void Backend::resetBarFontSize() {
-    m_barFontSize = 6;
-    QSettings().setValue("barFontSize", m_barFontSize);
+    // Unset the override so the bar follows Omarchy's system text size.
+    m_barFontSize = 0;
+    QSettings().remove("barFontSize");
     writeBarSettings();
     emit stateChanged();
 }

@@ -389,15 +389,18 @@ ApplicationWindow {
                         from: 6
                         to: 72
                         editable: true
-                        value: Math.max(6, Math.min(72, backend.barFontSize))
+                        value: {
+                            var size = backend.barFontSize > 0 ? backend.barFontSize : backend.omarchyFontSize
+                            return Math.max(from, Math.min(to, size))
+                        }
                         textFromValue: function (v) { return v }
                         valueFromText: function (t) {
                             var p = parseInt(t)
                             if (isNaN(p)) return from
                             return Math.max(from, Math.min(to, p))
                         }
-                        onValueChanged: backend.setBarFontSize(value)
-                        ToolTip.text: qsTr("Font size (6–72)")
+                        onValueModified: backend.setBarFontSize(value)
+                        ToolTip.text: qsTr("Font size (6–72; default follows the Omarchy system text size)")
                         ToolTip.visible: hovered
                         ToolTip.delay: 400
                     }

@@ -46,6 +46,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString barFontFamily READ barFontFamily NOTIFY stateChanged)
     Q_PROPERTY(QString inlineMode READ inlineMode WRITE setInlineMode NOTIFY stateChanged)
     Q_PROPERTY(int barFontSize READ barFontSize NOTIFY stateChanged)
+    Q_PROPERTY(int omarchyFontSize READ omarchyFontSize NOTIFY stateChanged)
     Q_PROPERTY(QString barCandidateWindow READ barCandidateWindow NOTIFY stateChanged)
     Q_PROPERTY(QVariantList fontFamilies READ fontFamilies NOTIFY stateChanged)
     Q_PROPERTY(QString barSettingsPath READ barSettingsPath NOTIFY stateChanged)
@@ -85,6 +86,7 @@ public:
     QString barFontFamily() const { return m_barFontFamily; }
     QString inlineMode() const { return m_inlineMode; }
     int barFontSize() const { return m_barFontSize; }
+    int omarchyFontSize() const { return m_omarchyFontSize; }
     QString barCandidateWindow() const { return m_barCandidateWindow; }
     QVariantList fontFamilies() const { return m_fontFamilies; }
     QString barSettingsPath() const;
@@ -143,6 +145,7 @@ private:
     QString m_inlineMode;
     QString m_barCandidateWindow;
     int m_barFontSize = 0;
+    int m_omarchyFontSize = 12;
     QVariantList m_fontFamilies;
     QString m_currentSchemaId;
     QString m_schemaName;

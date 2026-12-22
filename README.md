@@ -293,7 +293,8 @@ Omarchy v4 的列由 Quickshell 繪製，沒有 Waybar 的 `custom` 模組協定
    - 換頁指示 `‹目前頁/總頁數›` 只在有多頁時出現。`RimeMenu.num_candidates`
      其實是**目前頁**的候選數，不是全部候選數；引擎因此用
      `candidate_list_begin/next/end` 走訪完整候選清單來計算總頁數
-   - 主控台設定列可設定列上候選字的字體與字體大小；設定寫入
+   - 主控台設定列可設定列上候選字的字體與字體大小（6–72；預設跟隨 Omarchy 系統文字大小，
+     即 `~/.config/omarchy/shell.toml` 的 `[font] base-size`）；設定寫入
      `~/.config/omarchy-rime-go/bar.json`，小工具以 `FileView` 監看並立即套用
    - 滑鼠：**點擊候選字直接上屏**、**滾輪換頁**（向上滾下一頁、向下滾上一頁）、
      badge 的**右鍵**開啟主控台（左鍵不做事，避免誤開視窗）

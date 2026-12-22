@@ -72,10 +72,10 @@ BarWidget {
   readonly property bool paging: composing && shownCount > 0 && !(page === 1 && lastPage)
 
   // The font of the candidates: the theme font unless the Rime console
-  // configured one.
+  // configured one.  The default size follows Omarchy's system text size.
   readonly property string textFontFamily: fontFamily !== "" ? fontFamily
                                                             : (bar && bar.fontFamily ? bar.fontFamily : Style.font.family)
-  readonly property int textFontSize: fontSize > 0 ? fontSize : Style.font.caption
+  readonly property int textFontSize: fontSize > 0 ? fontSize : Style.font.body
 
   // The candidates, their selection labels and the page marker are all
   // painted black, on both the light and the dark theme.  The selected
