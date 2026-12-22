@@ -488,23 +488,26 @@ ApplicationWindow {
                     // to scan without scrolling through every entry.  The
                     // settings row sits at the bottom of the window, so the
                     // popup always opens upward and grows to fill the space
-                    // above, showing many fonts at once instead of a sliver
-                    // squeezed under the window.
+                    // above the combo.  The geometry is computed when the popup
+                    // opens: mapToItem() must target the window's content item
+                    // (the ApplicationWindow itself is not a QQuickItem), and a
+                    // plain property binding would evaluate before the layout
+                    // has positioned the combo.
                     popup: Popup {
                         id: fontPopup
                         padding: 0
                         focus: true
                         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
-                        readonly property real spaceAbove: {
-                            var pos = fontFamilyCombo.mapToItem(win, 0, 0)
-                            return Math.max(0, pos.y)
+                        function updateGeometry() {
+                            var top = fontFamilyCombo.mapToItem(win.contentItem, 0, 0).y
+                            height = Math.min(Math.max(120, top - 6), 420)
+                            width = Math.max(fontFamilyCombo.width + 40, 300)
+                            x = 0
+                            y = -(height + 2)
                         }
 
-                        x: 0
-                        width: Math.max(fontFamilyCombo.width + 40, 300)
-                        y: -(height + 2)
-                        height: Math.min(spaceAbove - 4, 420)
+                        onAboutToShow: updateGeometry()
 
                         onOpened: {
                             fontFilterField.text = fontFamilyCombo.fontFilter
