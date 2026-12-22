@@ -386,8 +386,8 @@ void Backend::resetBarFontFamily() {
 }
 
 void Backend::resetBarFontSize() {
-    m_barFontSize = 0;
-    QSettings().remove("barFontSize");
+    m_barFontSize = 6;
+    QSettings().setValue("barFontSize", m_barFontSize);
     writeBarSettings();
     emit stateChanged();
 }

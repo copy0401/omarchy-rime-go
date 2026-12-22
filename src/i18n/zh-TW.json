@@ -44,7 +44,7 @@
   "Auto": "自動",
   "Filter fonts…": "篩選字型…",
   "Font family for bar candidates": "列上候選字的字型",
-  "Font size (0 = theme default)": "字型大小（0 = 主題預設）",
+  "Font size (6–72)": "字型大小（6–72）",
   "Reset": "重設",
   "Bar: live": "列上：即時",
   "Bar: off": "列上：關閉",

@@ -386,14 +386,18 @@ ApplicationWindow {
                         Layout.preferredHeight: 36
                         font.pixelSize: 16
                         focusPolicy: Qt.NoFocus
-                        from: 0
-                        to: 32
+                        from: 6
+                        to: 72
                         editable: true
-                        value: backend.barFontSize
-                        textFromValue: function (v) { return v === 0 ? qsTr("Auto") : v }
-                        valueFromText: function (t) { var p = parseInt(t); return isNaN(p) ? 0 : p }
+                        value: Math.max(6, Math.min(72, backend.barFontSize))
+                        textFromValue: function (v) { return v }
+                        valueFromText: function (t) {
+                            var p = parseInt(t)
+                            if (isNaN(p)) return from
+                            return Math.max(from, Math.min(to, p))
+                        }
                         onValueChanged: backend.setBarFontSize(value)
-                        ToolTip.text: qsTr("Font size (0 = theme default)")
+                        ToolTip.text: qsTr("Font size (6–72)")
                         ToolTip.visible: hovered
                         ToolTip.delay: 400
                     }
