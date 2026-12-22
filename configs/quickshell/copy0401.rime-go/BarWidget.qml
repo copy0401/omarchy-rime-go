@@ -402,7 +402,8 @@ BarWidget {
       if (root.candidateMode === "floating")
         y = cursorY - (screen ? screen.y : 0) + 16
       else if (root.candidateMode === "top")
-        y = 32
+        // Just below the top bar so the candidates do not cover it.
+        y = Style.bar.sizeVertical + 8
       else
         y = (screen ? screen.height : 0) - card.implicitHeight - 32
       return Math.max(6, Math.min(y, (screen ? screen.height : 0) - card.implicitHeight - 6))
