@@ -466,7 +466,10 @@ ApplicationWindow {
                     // Search text for the popup's filter box.  Empty means show all fonts.
                     property string fontFilter: ""
                     // The list shown in the popup; the "theme default" row stays on top.
-                    property var filteredFontModel: [""]
+                    // Seeded from the backend so it is never just the theme row:
+                    // refreshFilteredFontModel only runs on filter changes, which
+                    // never happen while the filter is empty.
+                    property var filteredFontModel: [""].concat(backend.fontFamilies)
 
                     function refreshFilteredFontModel() {
                         var all = [""].concat(backend.fontFamilies)
@@ -507,7 +510,10 @@ ApplicationWindow {
                             y = -(height + 2)
                         }
 
-                        onAboutToShow: updateGeometry()
+                        onAboutToShow: {
+                            fontFamilyCombo.refreshFilteredFontModel()
+                            updateGeometry()
+                        }
 
                         onOpened: {
                             fontFilterField.text = fontFamilyCombo.fontFilter
