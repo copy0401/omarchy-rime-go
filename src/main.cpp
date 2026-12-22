@@ -1,5 +1,6 @@
 // omarchy-rime-go — a Rime input console for the Omarchy desktop.
 
+#include <QByteArray>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
@@ -12,6 +13,16 @@
 #include "translator.h"
 
 int main(int argc, char *argv[]) {
+    // On Wayland the console must use Qt's Wayland text-input protocol so the
+    // compositor's input method (omarchy-rime) can compose Chinese in the test
+    // field.  A stale QT_IM_MODULE=fcitx left in the session environment makes
+    // Qt load the fcitx D-Bus input-context plugin instead, which talks to a
+    // fcitx5 frontend the omarchy-rime daemon does not implement.  Wayland
+    // clients don't need that variable: text-input-v3 reaches whichever input
+    // method owns the seat.
+    if (!qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY"))
+        qunsetenv("QT_IM_MODULE");
+
     QGuiApplication app(argc, argv);
     app.setApplicationName("omarchy-rime-go");
     app.setApplicationDisplayName("Rime Input Console");
