@@ -9,9 +9,9 @@ ApplicationWindow {
     id: win
 
     width: 760
-    height: 420
+    height: 480
     minimumWidth: 700
-    minimumHeight: 400
+    minimumHeight: 470
     visible: true
     title: qsTr("Rime Console")
     color: theme.background
@@ -88,6 +88,29 @@ ApplicationWindow {
                     radius: 6
                 }
                 onClicked: backend.redeploy()
+            }
+        }
+
+        // ---------- Plain test input field (no wiring to the console) ----------
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 64
+            radius: 10
+            color: theme.card
+            border.width: 1
+            border.color: theme.border
+
+            TextField {
+                id: testInput
+                anchors.fill: parent
+                anchors.leftMargin: 16
+                anchors.rightMargin: 16
+                anchors.topMargin: 10
+                anchors.bottomMargin: 10
+                font.pixelSize: 16
+                placeholderText: qsTr("Type here to test input")
+                selectByMouse: true
+                focus: true
             }
         }
 
