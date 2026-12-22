@@ -485,16 +485,32 @@ ApplicationWindow {
 
                     // Custom popup: a filter field on top of a list that always
                     // shows its vertical scrollbar, so long font lists are easy
-                    // to scan without scrolling through every entry.
+                    // to scan without scrolling through every entry.  The
+                    // settings row sits at the bottom of the window, so the
+                    // popup opens upward when there is not enough room below
+                    // and grows to fill the available space, showing many fonts
+                    // at once instead of a sliver squeezed under the window.
                     popup: Popup {
                         id: fontPopup
-                        y: fontFamilyCombo.height + 2
-                        x: 0
-                        width: Math.max(fontFamilyCombo.width + 40, 300)
-                        height: Math.min(360, fontFamilyCombo.height + 120)
                         padding: 0
                         focus: true
                         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+                        readonly property real spaceAbove: {
+                            var pos = fontFamilyCombo.mapToItem(win, 0, 0)
+                            return Math.max(0, pos.y)
+                        }
+                        readonly property real spaceBelow: {
+                            var pos = fontFamilyCombo.mapToItem(win, 0, 0)
+                            return Math.max(0, win.height - pos.y - fontFamilyCombo.height)
+                        }
+                        readonly property bool openUp: spaceBelow < 280
+                        readonly property real availHeight: (openUp ? spaceAbove : spaceBelow) - 4
+
+                        x: 0
+                        width: Math.max(fontFamilyCombo.width + 40, 300)
+                        y: openUp ? -(height + 2) : fontFamilyCombo.height + 2
+                        height: Math.min(availHeight, 420)
 
                         onOpened: {
                             fontFilterField.text = fontFamilyCombo.fontFilter
