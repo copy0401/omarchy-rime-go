@@ -215,6 +215,7 @@ func (b *X11Backend) handleKey(sym, mask, keycode uint32, pressed bool) {
 	debugLog("X11 key code=%d sym=0x%x mask=0x%x\n", keycode, sym, mask)
 
 	if IsModifierKeysym(sym) {
+		b.forgetSwallowed(keycode)
 		C.omarchy_x11_forward_key(b.x11)
 		return
 	}
@@ -234,6 +235,7 @@ func (b *X11Backend) handleKey(sym, mask, keycode uint32, pressed bool) {
 	if ctx == nil {
 		// Rime did not consume the key, hand it over to the client.
 		debugLog("X11 key not consumed, forwarding it\n")
+		b.forgetSwallowed(keycode)
 		C.omarchy_x11_forward_key(b.x11)
 		return
 	}
@@ -249,6 +251,14 @@ func (b *X11Backend) rememberSwallowed(keycode uint32) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.swallowed.remember(keycode)
+}
+
+// forgetSwallowed makes sure the release of keycode is forwarded once the
+// press itself was handed to the client.
+func (b *X11Backend) forgetSwallowed(keycode uint32) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.swallowed.forget(keycode)
 }
 
 // applyContext sends the preedit and the committed text of the Rime

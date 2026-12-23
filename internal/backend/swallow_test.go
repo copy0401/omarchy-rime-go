@@ -23,6 +23,22 @@ func TestSwallowedKeysTrackMultiplePresses(t *testing.T) {
 	}
 }
 
+func TestSwallowedKeysForwardedPressForgetsSwallow(t *testing.T) {
+	var keys swallowedKeys
+
+	keys.remember(14) // the first press was consumed by Rime
+	keys.forget(14)   // a later press during the same hold was forwarded
+	if keys.consumeRelease(14) {
+		t.Fatal("the release after a forwarded press must be forwarded too")
+	}
+
+	// A new consumed press must swallow its own release again.
+	keys.remember(14)
+	if !keys.consumeRelease(14) {
+		t.Fatal("a fresh consumed press must swallow its release")
+	}
+}
+
 func TestSwallowedKeysResetOnFocusLoss(t *testing.T) {
 	var keys swallowedKeys
 	keys.remember(30)

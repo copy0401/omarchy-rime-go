@@ -34,6 +34,15 @@ func (s *swallowedKeys) consumeRelease(key uint32) bool {
 	return true
 }
 
+// forget stops treating the release as swallowed.  A key that was consumed
+// at first can later be forwarded during the same hold (for example the
+// synthetic repeat of Backspace after the composition emptied, or another
+// press of the same key).  The client then has the key down and must receive
+// its release, otherwise it keeps repeating the key forever.
+func (s *swallowedKeys) forget(key uint32) {
+	delete(s.keys, key)
+}
+
 // reset forgets all keys when the input method loses focus.  Releases that
 // happen after a focus change belong to the new client and must not be
 // matched with presses from the old one.

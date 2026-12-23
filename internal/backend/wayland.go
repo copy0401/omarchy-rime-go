@@ -335,6 +335,7 @@ func (b *WaylandBackend) handleKey(serial, tm, keycode, state uint32) {
 
 	if IsModifierKeysym(sym) {
 		C.omarchy_im_set_repeat_consumed(b.im, C.uint32_t(keycode), 0)
+		b.forgetSwallowed(keycode)
 		C.omarchy_im_forward_key(b.im, C.uint32_t(tm), C.uint32_t(keycode), C.uint32_t(state))
 		return
 	}
@@ -348,6 +349,7 @@ func (b *WaylandBackend) handleKey(serial, tm, keycode, state uint32) {
 	if sensitive {
 		debugLog("key code=%d forwarded unchanged in a sensitive field\n", keycode)
 		C.omarchy_im_set_repeat_consumed(b.im, C.uint32_t(keycode), 0)
+		b.forgetSwallowed(keycode)
 		C.omarchy_im_forward_key(b.im, C.uint32_t(tm), C.uint32_t(keycode), C.uint32_t(state))
 		return
 	}
@@ -371,6 +373,7 @@ func (b *WaylandBackend) handleKey(serial, tm, keycode, state uint32) {
 		b.logEngineState()
 		// The client repeats forwarded keys itself; do not double them.
 		C.omarchy_im_set_repeat_consumed(b.im, C.uint32_t(keycode), 0)
+		b.forgetSwallowed(keycode)
 		C.omarchy_im_forward_key(b.im, C.uint32_t(tm), C.uint32_t(keycode), C.uint32_t(state))
 		return
 	}
@@ -406,6 +409,14 @@ func (b *WaylandBackend) rememberSwallowed(keycode uint32) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.swallowed.remember(keycode)
+}
+
+// forgetSwallowed makes sure the release of keycode is forwarded once the
+// press itself was handed to the client.
+func (b *WaylandBackend) forgetSwallowed(keycode uint32) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.swallowed.forget(keycode)
 }
 
 // applyContext sends the preedit and the committed text of the Rime
