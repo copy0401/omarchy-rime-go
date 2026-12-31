@@ -110,9 +110,11 @@ void Theme::reload() {
     const QString accent = readAccent(colors);
     QString background = readValue(colors, "background");
     QString foreground = readValue(colors, "foreground");
-    // On dark themes the card sits a step lighter than the window, on light
-    // themes a step darker; "dark_background" is the wrong direction in dark.
-    QString card = readValue(colors, dark ? "darker_background" : "dark_background");
+    // On dark themes the card sits a step lighter than the window.  On light
+    // themes the card used to sit a step darker ("dark_background"), but the
+    // gray read as low contrast next to the black labels; light themes now
+    // paint the card plain white, like the window itself.
+    QString card = dark ? readValue(colors, "darker_background") : QString("#ffffff");
     QString border = readValue(colors, dark ? "lighter_background" : "darker_background");
     QString muted = readValue(colors, "muted");
 
@@ -120,7 +122,7 @@ void Theme::reload() {
     // colors instead of painting black text on a black window.
     if (background.isEmpty()) background = dark ? "#0e0e10" : "#ffffff";
     if (foreground.isEmpty()) foreground = dark ? "#f2f2f4" : "#1f2328";
-    if (card.isEmpty()) card = dark ? "#161b22" : "#f6f8fa";
+    if (card.isEmpty()) card = dark ? "#161b22" : "#ffffff";
     if (border.isEmpty()) border = dark ? "#30363d" : "#d0d7de";
     if (muted.isEmpty()) muted = dark ? "#8b949e" : "#656d76";
     const QString input = dark ? (background.isEmpty() ? QString("#0e0e10") : background) : QString("#ffffff");

@@ -59,7 +59,7 @@ ApplicationWindow {
                     antialiasing: true
                     border.width: 1
                     border.color: "#d0d7de"
-                    radius: 6
+                    radius: 4
                 }
                 onClicked: backend.openUserDataDir()
                 ToolTip.visible: hovered
@@ -85,7 +85,7 @@ ApplicationWindow {
                     antialiasing: true
                     border.width: 1
                     border.color: "#d0d7de"
-                    radius: 6
+                    radius: 4
                 }
                 onClicked: backend.redeploy()
             }
@@ -95,7 +95,7 @@ ApplicationWindow {
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: 64
-            radius: 10
+            radius: 4
             color: theme.card
             border.width: 1
             border.color: theme.border
@@ -118,7 +118,7 @@ ApplicationWindow {
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            radius: 10
+            radius: 4
             color: theme.card
             border.width: 1
             border.color: theme.border
@@ -133,7 +133,7 @@ ApplicationWindow {
                 // ---------- Schema ----------
                 Text {
                     text: qsTr("Schema switch")
-                    color: theme.muted
+                    color: theme.foreground
                     font.pixelSize: 16
                     Layout.preferredWidth: 130
                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
@@ -165,7 +165,7 @@ ApplicationWindow {
                 // ---------- Inline mode ----------
                 Text {
                     text: qsTr("Inline mode")
-                    color: theme.muted
+                    color: theme.foreground
                     font.pixelSize: 16
                     Layout.preferredWidth: 130
                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
@@ -199,7 +199,7 @@ ApplicationWindow {
                 // ---------- Candidate window ----------
                 Text {
                     text: qsTr("Candidate window")
-                    color: theme.muted
+                    color: theme.foreground
                     font.pixelSize: 16
                     Layout.preferredWidth: 130
                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
@@ -235,7 +235,7 @@ ApplicationWindow {
                 // ---------- Font family ----------
                 Text {
                     text: qsTr("Font settings")
-                    color: theme.muted
+                    color: theme.foreground
                     font.pixelSize: 16
                     Layout.preferredWidth: 130
                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
@@ -380,7 +380,7 @@ ApplicationWindow {
                             antialiasing: true
                             border.width: 1
                             border.color: "#d0d7de"
-                            radius: 6
+                            radius: 4
                         }
                         onClicked: backend.resetBarFontFamily()
                         ToolTip.visible: hovered
@@ -394,7 +394,7 @@ ApplicationWindow {
                 // ---------- Font size ----------
                 Text {
                     text: qsTr("Font family")
-                    color: theme.muted
+                    color: theme.foreground
                     font.pixelSize: 16
                     Layout.preferredWidth: 130
                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
@@ -446,7 +446,7 @@ ApplicationWindow {
                             antialiasing: true
                             border.width: 1
                             border.color: "#d0d7de"
-                            radius: 6
+                            radius: 4
                         }
                         onClicked: backend.resetBarFontSize()
                         ToolTip.visible: hovered

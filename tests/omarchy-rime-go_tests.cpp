@@ -185,7 +185,9 @@ private slots:
         QCOMPARE(theme.accentForeground(), QString("white"));
         QVERIFY(!theme.dark());
         QCOMPARE(theme.background(), QString("#ffffff"));
-        QCOMPARE(theme.card(), QString("#f6f8fa"));
+        // Light themes paint the card plain white: the gray "dark_background"
+        // step read as low contrast next to the black labels.
+        QCOMPARE(theme.card(), QString("#ffffff"));
         QCOMPARE(theme.border(), QString("#d0d7de"));
         QCOMPARE(theme.muted(), QString("#656d76"));
     }
