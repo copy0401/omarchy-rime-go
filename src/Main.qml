@@ -13,7 +13,7 @@ ApplicationWindow {
     minimumWidth: 700
     minimumHeight: 470
     visible: true
-    title: qsTr("Rime Console")
+    title: qsTr("RIME Console")
     color: theme.background
     font.pixelSize: 16
 
@@ -34,7 +34,7 @@ ApplicationWindow {
             spacing: 10
 
             Text {
-                text: qsTr("Rime Console")
+                text: qsTr("RIME Console")
                 color: theme.foreground
                 font.pixelSize: 16
                 font.weight: Font.DemiBold

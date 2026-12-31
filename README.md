@@ -1,20 +1,32 @@
 # omarchy-rime-go
 
-**Rime 輸入法主控台**，為 Omarchy（Hyprland + Quickshell）而寫的 Qt 6 / QML 桌面應用。
+**RIME 輸入法主控台**，為 Omarchy（Hyprland + Quickshell）而寫的 Qt 6 / QML 桌面應用。
 它直接連結 `librime`，在同一個視窗裡管理 Rime 方案選擇、重新部署，以及列上候選視窗、
 字體與內聯顯示等設定，並把設定發布給 Quickshell。介面跟隨 Omarchy 主題與語言即時切換。
 
 同 repo 內另有 `omarchy-rime` 守護程式（Go + cgo）：它是真正的全域輸入法，
 以 Wayland `input-method-v2` 與 X11 XIM 兩個後端取代 `fcitx5`。
 
-![Rime 輸入法主控台（淺色）](docs/screenshot-light.png)
+![RIME 輸入法主控台（淺色）](docs/screenshot-light.png)
 
-![Rime 輸入法主控台（深色）](docs/screenshot-dark.png)
+![RIME 輸入法主控台（深色）](docs/screenshot-dark.png)
 
 > **目前的定位**：Qt 主控台是 Rime 的方案與列上設定介面（方案切換、重新部署、候選視窗／字體設定）；
 > `omarchy-rime` 守護程式則負責全域焦點與實際輸入，兩者共用同一套 Rime 引擎封裝與 Quickshell 契約。
 > 全域輸入已可由 `omarchy-rime` 接管（Wayland 與 X11／Xwayland 皆已實測），
 > `scripts/takeover.sh` 可停用 `fcitx5` 並切換環境變數。
+
+## Omarchy 選單整合
+
+安裝後，在 **設定 → 鍵盤** 會出現兩個新選項：
+
+| 選項 | 說明 | 指令 |
+| --- | --- | --- |
+| **輸入法設定** | 開啟 RIME 主控台（方案切換、字型、候選視窗等） | `omarchy-rime-go` |
+| **重新部署 RIME** | 把主控台的設定同步到守護程式並重新部署 | `omarchy-rime --redeploy --from ~/.config/omarchy-rime-go/rime` |
+
+這兩個選項透過 `~/.config/omarchy/extensions/omarchy-menu.jsonc` 自動加入選單，
+安裝腳本 `./bin/install` 會同步寫入。
 
 ## 功能
 
@@ -249,7 +261,7 @@ Rime 引擎與 Quickshell 契約。
 
 ```sh
 omarchy-rime-go            # 命令列直接執行
-# 或從應用程式啟動器（Super + Space）搜尋「Rime Console」
+# 或從應用程式啟動器（Super + Space）搜尋「RIME Console」
 ```
 
 主控台只保留方案列與設定列；輸入與候選字由全域輸入法守護程式及列上小工具呈現。
