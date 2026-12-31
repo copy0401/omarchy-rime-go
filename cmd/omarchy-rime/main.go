@@ -380,7 +380,7 @@ func main() {
 					available = x11Backend != nil && x11Backend.IsAvailable()
 				}
 				if !available {
-					_ = wb.Write(quickshell.BuildState(false, false, "", quickshell.Menu{}, "", !*noInline))
+					_ = wb.Write(quickshell.BuildState(false, false, "", quickshell.Menu{}, "", !*noInline, 0, 0, 0, 0))
 					continue
 				}
 
@@ -426,6 +426,16 @@ func main() {
 					x11Backend.SetSchemaName(schemaName)
 				}
 
+				// Get caret position from the active backend for the "caret" candidate window mode.
+				var caretX, caretY, caretW, caretH int32
+				if wlBackend != nil && wlBackend.IsActive() {
+					caret := wlBackend.GetCaret()
+					caretX, caretY, caretW, caretH = caret.X, caret.Y, caret.W, caret.H
+				} else if x11Backend != nil && x11Backend.IsActive() {
+					caret := x11Backend.GetCaret()
+					caretX, caretY, caretW, caretH = caret.X, caret.Y, caret.W, caret.H
+				}
+
 				_ = wb.Write(quickshell.BuildState(
 					true,
 					asciiMode,
@@ -433,6 +443,7 @@ func main() {
 					menu,
 					schemaName,
 					!*noInline,
+					caretX, caretY, caretW, caretH,
 				))
 			case <-ctx.Done():
 				return
@@ -459,7 +470,7 @@ func main() {
 	}
 
 	// Mark the state as unavailable for the Quickshell widget.
-	_ = wb.Write(quickshell.BuildState(false, false, "", quickshell.Menu{}, "", !*noInline))
+	_ = wb.Write(quickshell.BuildState(false, false, "", quickshell.Menu{}, "", !*noInline, 0, 0, 0, 0))
 
 	log.Println("Goodbye!")
 }

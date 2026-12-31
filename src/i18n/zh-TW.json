@@ -35,6 +35,7 @@
   "Docked": "固定於底部",
   "Top": "固定於頂部",
   "Floating": "跟隨光標",
+  "Follow caret": "跟隨文字游標",
   "Show none": "均不顯示",
   "Where the Rime candidates appear: in the bar, in a fixed window at the bottom or top center of the screen, in a floating window that follows the cursor, or nowhere": "Rime 候選字顯示的位置：列上、螢幕底部或頂部中央的固定視窗、跟隨游標的浮動視窗，或均不顯示",
   "Code": "輸入碼",

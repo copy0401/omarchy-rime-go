@@ -290,6 +290,12 @@ func (b *WaylandBackend) SetSchemaName(name string) {
 	b.schemaName = name
 }
 
+// GetCaret returns the current caret position.  Wayland input-method-v2
+// does not expose the caret rectangle, so return an invalid position.
+func (b *WaylandBackend) GetCaret() CaretPosition {
+	return CaretPosition{}
+}
+
 // IsActive reports whether a text input currently uses the input method.
 func (b *WaylandBackend) IsActive() bool {
 	b.mu.Lock()

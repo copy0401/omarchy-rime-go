@@ -61,7 +61,7 @@ BarWidget {
   // bar.json; an empty or missing value means the bar.
   readonly property string candidateMode: String(barSettings.candidateWindow || "bar")
   readonly property bool candidatesInBar: candidateMode === "bar"
-  readonly property bool candidatePanelActive: candidateMode === "docked" || candidateMode === "top" || candidateMode === "floating"
+  readonly property bool candidatePanelActive: candidateMode === "docked" || candidateMode === "top" || candidateMode === "floating" || candidateMode === "caret"
 
   // Candidates per page: the engine's page_size, capped by the widget
   // setting.  The candidate list from the daemon is one page already.
@@ -303,25 +303,27 @@ BarWidget {
     // The card only: clicks outside it pass through to the windows below.
     mask: Region { item: card }
 
-    // The screen the window is on: the bar's screen in docked mode, the
-    // cursor's screen in floating mode.  Falls back to the bar's screen so
+    // The screen the window is on: the bar's screen in docked/top/caret mode,
+    // the cursor's screen in floating mode.  Falls back to the bar's screen so
     // the window always has somewhere to map even before the first cursor
     // move lands or while the focused monitor is unknown.
     readonly property var windowScreen: {
       var barScreen = root.QsWindow ? root.QsWindow.window.screen : null
-      if (root.candidateMode !== "floating") return barScreen
-      // Follow the monitor the pointer is actually on, looked up from the
-      // polled cursor position rather than the focused monitor (which can
-      // differ when typing in one window and pointing at another).  Falls
-      // back to the focused monitor, then the bar's screen.
-      var screens = Quickshell.screens
-      for (var i = 0; i < screens.length; i++) {
-        var s = screens[i]
-        if (cursorX >= s.x && cursorX < s.x + s.width
-            && cursorY >= s.y && cursorY < s.y + s.height) return s
+      if (root.candidateMode === "floating") {
+        // Follow the monitor the pointer is actually on, looked up from the
+        // polled cursor position rather than the focused monitor (which can
+        // differ when typing in one window and pointing at another).  Falls
+        // back to the focused monitor, then the bar's screen.
+        var screens = Quickshell.screens
+        for (var i = 0; i < screens.length; i++) {
+          var s = screens[i]
+          if (cursorX >= s.x && cursorX < s.x + s.width
+              && cursorY >= s.y && cursorY < s.y + s.height) return s
+        }
+        var cursorScreen = Hyprland.focusedMonitor ? screenForName(Hyprland.focusedMonitor.name) : null
+        return cursorScreen || barScreen
       }
-      var cursorScreen = Hyprland.focusedMonitor ? screenForName(Hyprland.focusedMonitor.name) : null
-      return cursorScreen || barScreen
+      return barScreen
     }
     screen: windowScreen
 
@@ -387,20 +389,27 @@ BarWidget {
 
     // Where the card sits.  Docked: bottom centre of the window's screen.
     // Top: top centre.  Floating: at the cursor, with a small gap below it
-    // so the card does not sit under the pointer.  The cursor position and
-    // the layer surface share Hyprland's logical coordinate space; the card
-    // is positioned relative to the screen's top-left corner, then clamped
-    // so it never falls off the edge.
+    // so the card does not sit under the pointer.  Caret: at the text caret
+    // position from the text_input_rectangle event.  The coordinates are in
+    // the layer surface's coordinate space (surface-local), so they are used
+    // directly.  The card is clamped so it never falls off the edge.
     readonly property real cardX: {
       var x = 0
-      if (root.candidateMode === "floating") x = cursorX - (screen ? screen.x : 0)
-      else x = (screen ? screen.width : 0) / 2 - card.implicitWidth / 2
+      if (root.candidateMode === "floating")
+        x = cursorX - (screen ? screen.x : 0)
+      else if (root.candidateMode === "caret")
+        x = input.caretX
+      else
+        x = (screen ? screen.width : 0) / 2 - card.implicitWidth / 2
       return Math.max(6, Math.min(x, (screen ? screen.width : 0) - card.implicitWidth - 6))
     }
     readonly property real cardY: {
       var y = 0
       if (root.candidateMode === "floating")
         y = cursorY - (screen ? screen.y : 0) + 16
+      else if (root.candidateMode === "caret")
+        // Place the card just below the caret rectangle.
+        y = input.caretY + input.caretH + 8
       else if (root.candidateMode === "top")
         // Just below the top bar so the candidates do not cover it.
         y = Style.bar.sizeVertical + 8
