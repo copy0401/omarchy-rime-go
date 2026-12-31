@@ -76,6 +76,11 @@ void omarchy_im_delete_surrounding(omarchy_rime_im *im, uint32_t before_length, 
 /* Forward a key event the input method did not consume to the client. */
 void omarchy_im_forward_key(omarchy_rime_im *im, uint32_t time, uint32_t keycode, uint32_t state);
 
+/* Get the current text input rectangle (caret position) from the popup surface.
+ * Returns 1 if a rectangle is available, 0 otherwise.  The values are in
+ * surface-local coordinates. */
+int omarchy_im_get_caret(const omarchy_rime_im *im, int32_t *out_x, int32_t *out_y, int32_t *out_w, int32_t *out_h);
+
 #ifdef __cplusplus
 }
 #endif

@@ -50,6 +50,7 @@ struct omarchy_rime_im {
     struct zwp_virtual_keyboard_manager_v1 *vk_manager;
     struct zwp_virtual_keyboard_v1 *virtual_keyboard;
     struct zwp_input_method_keyboard_grab_v2 *keyboard_grab;
+    struct wl_compositor *compositor;
 
     struct xkb_context *xkb_ctx;
     struct xkb_keymap *keymap;
@@ -133,6 +134,15 @@ struct omarchy_rime_im {
      * applied. */
     int pending_activate;
     int pending_deactivate;
+
+    /* Popup surface for receiving text_input_rectangle events (caret position). */
+    struct wl_surface *popup_surface;
+    struct zwp_input_popup_surface_v2 *popup;
+    int32_t caret_x;
+    int32_t caret_y;
+    int32_t caret_width;
+    int32_t caret_height;
+    int has_caret;
 };
 
 /* ------------------------------------------------------------------ */
@@ -148,6 +158,55 @@ static int64_t now_ms(void) {
 
 static void grab_keyboard(omarchy_rime_im *self);
 static void release_keyboard(omarchy_rime_im *self);
+
+static void popup_text_input_rectangle(void *data, struct zwp_input_popup_surface_v2 *popup,
+                                        int32_t x, int32_t y, int32_t width, int32_t height) {
+    (void)popup;
+    omarchy_rime_im *self = data;
+    if (!self)
+        return;
+
+    self->caret_x = x;
+    self->caret_y = y;
+    self->caret_width = width;
+    self->caret_height = height;
+    self->has_caret = 1;
+}
+
+static const struct zwp_input_popup_surface_v2_listener popup_listener = {
+    .text_input_rectangle = popup_text_input_rectangle,
+};
+
+static void create_popup_surface(omarchy_rime_im *self) {
+    if (!self->compositor || !self->input_method)
+        return;
+
+    self->popup_surface = wl_compositor_create_surface(self->compositor);
+    if (!self->popup_surface)
+        return;
+
+    self->popup = zwp_input_method_v2_get_input_popup_surface(self->input_method, self->popup_surface);
+    if (!self->popup) {
+        wl_surface_destroy(self->popup_surface);
+        self->popup_surface = NULL;
+        return;
+    }
+
+    zwp_input_popup_surface_v2_add_listener(self->popup, &popup_listener, self);
+    self->has_caret = 0;
+}
+
+static void destroy_popup_surface(omarchy_rime_im *self) {
+    if (self->popup) {
+        zwp_input_popup_surface_v2_destroy(self->popup);
+        self->popup = NULL;
+    }
+    if (self->popup_surface) {
+        wl_surface_destroy(self->popup_surface);
+        self->popup_surface = NULL;
+    }
+    self->has_caret = 0;
+}
 
 static void im_activate(void *data, struct zwp_input_method_v2 *im) {
     (void)im;
@@ -173,6 +232,7 @@ static void im_activate(void *data, struct zwp_input_method_v2 *im) {
     self->change_cause = 0;
     self->pending_change_cause = 0;
 
+    create_popup_surface(self);
     omarchyGoActivate();
 }
 
@@ -181,6 +241,8 @@ static void im_deactivate(void *data, struct zwp_input_method_v2 *im) {
     omarchy_rime_im *self = data;
     self->active = 0;
     self->pending_deactivate = 1;
+
+    destroy_popup_surface(self);
     omarchyGoDeactivate();
 }
 
@@ -598,6 +660,9 @@ static void registry_global(void *data, struct wl_registry *registry, uint32_t n
     if (strcmp(interface, "wl_seat") == 0) {
         if (!self->seat)
             self->seat = wl_registry_bind(registry, name, &wl_seat_interface, version < 5 ? version : 5);
+    } else if (strcmp(interface, "wl_compositor") == 0) {
+        if (!self->compositor)
+            self->compositor = wl_registry_bind(registry, name, &wl_compositor_interface, version < 4 ? version : 4);
     } else if (strcmp(interface, "zwp_input_method_manager_v2") == 0) {
         if (!self->im_manager)
             self->im_manager = wl_registry_bind(registry, name, &zwp_input_method_manager_v2_interface, version < 1 ? version : 1);
@@ -864,4 +929,14 @@ void omarchy_im_forward_key(omarchy_rime_im *self, uint32_t time, uint32_t keyco
     zwp_virtual_keyboard_v1_key(self->virtual_keyboard, time, keycode, state);
     forwarded_key_set_down(self, keycode, state == WL_KEYBOARD_KEY_STATE_PRESSED);
     wl_display_flush(self->display);
+}
+
+int omarchy_im_get_caret(const omarchy_rime_im *self, int32_t *out_x, int32_t *out_y, int32_t *out_w, int32_t *out_h) {
+    if (!self || !self->has_caret)
+        return 0;
+    if (out_x) *out_x = self->caret_x;
+    if (out_y) *out_y = self->caret_y;
+    if (out_w) *out_w = self->caret_width;
+    if (out_h) *out_h = self->caret_height;
+    return 1;
 }
