@@ -172,12 +172,6 @@ func (b *X11Backend) SetSchemaName(name string) {
 	b.schemaName = name
 }
 
-// GetCaret returns the current caret position.  X11 does not currently
-// expose the caret rectangle, so return an invalid position.
-func (b *X11Backend) GetCaret() CaretPosition {
-	return CaretPosition{}
-}
-
 // IsActive reports whether a client currently uses the input method.
 func (b *X11Backend) IsActive() bool {
 	b.mu.Lock()

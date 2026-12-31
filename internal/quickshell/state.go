@@ -44,14 +44,6 @@ type State struct {
 	// Inline reports whether the typed preedit is shown inline in the focused
 	// client.  When it is false the bar widget shows the preedit itself.
 	Inline       bool     `json:"inline,omitempty"`
-
-	// Caret is the text input rectangle (caret position) in surface-local
-	// coordinates.  Used by the "caret" candidate window mode to position
-	// the window at the text insertion point.
-	CaretX int32 `json:"caretX,omitempty"`
-	CaretY int32 `json:"caretY,omitempty"`
-	CaretW int32 `json:"caretW,omitempty"`
-	CaretH int32 `json:"caretH,omitempty"`
 }
 
 // Menu carries the candidate page the widget renders.
@@ -121,7 +113,7 @@ func (w *Writer) Write(state State) error {
 // BuildState creates a State from the current Rime context.  menu carries the
 // candidate page: its Highlight is the 0-based index of the candidate the
 // engine has selected on the current page.
-func BuildState(ready bool, asciiMode bool, preedit string, menu Menu, schemaName string, inline bool, caretX, caretY, caretW, caretH int32) State {
+func BuildState(ready bool, asciiMode bool, preedit string, menu Menu, schemaName string, inline bool) State {
 	state := State{
 		Preedit:      preedit,
 		Candidates:   menu.Candidates,
@@ -131,10 +123,6 @@ func BuildState(ready bool, asciiMode bool, preedit string, menu Menu, schemaNam
 		Schema:       schemaName,
 		ASCII:        asciiMode,
 		Inline:       inline,
-		CaretX:       caretX,
-		CaretY:       caretY,
-		CaretW:       caretW,
-		CaretH:       caretH,
 	}
 
 	if menu.Highlight >= len(menu.Candidates) {
