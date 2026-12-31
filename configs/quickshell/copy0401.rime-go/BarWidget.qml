@@ -416,7 +416,10 @@ BarWidget {
       color: Commons.Color.popups.background
       borderSpec: Border.surfaceSpec("popups", "border", Commons.Color.popups.border, Math.max(1, Style.space(2)))
       radius: Style.cornerRadius
-      padding: Style.spacing.popupPadding
+      // Candidate window: tighter vertical padding so the candidates don't have
+      // excessive whitespace above/below.  popupPadding (14) is too generous.
+      property int cardPadding: 6
+      padding: cardPadding
 
       implicitWidth: row.implicitWidth + padding * 2 + 6
       implicitHeight: button.height + padding * 2
