@@ -11,6 +11,7 @@ import "C"
 
 import (
 	"log"
+	"unsafe"
 
 	"github.com/omarchy/omarchy-rime-go/internal/inlinecfg"
 	"github.com/omarchy/omarchy-rime-go/internal/rime"
@@ -25,49 +26,112 @@ import (
 //   - composition: the raw input code (bopomofo glyphs)
 //   - preview:     the converted text preview
 func (b *WaylandBackend) applyContext(ctx *rime.Context) {
+	if ctx == nil {
+		return
+	}
+
+	mode := inlinecfg.Off
 	b.mu.Lock()
-	inlineMode := b.inlineMode
+	b.composing = ctx.Composition.Preedit != ""
+	sensitive := b.sensitive
+	if b.inlineMode == "" {
+		mode = inlinecfg.Composition
+	} else {
+		mode = b.inlineMode
+	}
 	b.mu.Unlock()
 
-	// Commit text first (if any).
-	if ctx.Commit != "" {
-		C.omarchy_im_commit_text(b.im, C.CString(ctx.Commit))
+	// A password field must never display composed text, not even a preview.
+	if sensitive {
+		mode = inlinecfg.Off
 	}
 
-	// Update preedit state.
-	hasPreedit := ctx.Composition.Preedit != ""
+	commit, err := b.engine.TakeCommit()
+	if err == nil && commit != "" {
+		// A composition was committed: stop the synthetic repeat of the key
+		// being held.  Without this the timer kept firing the held key (e.g.
+		// Backspace) into the freshly committed text and deleted it right
+		// away.  Disarm before sending the commit so no further synthetic
+		// press slips through.
+		if b.im != nil {
+			C.omarchy_im_disarm_repeat(b.im)
+		}
+
+		text := C.CString(commit)
+		C.omarchy_im_commit_text(b.im, text)
+		C.free(unsafe.Pointer(text))
+
+		b.mu.Lock()
+		havePreedit := b.havePreedit
+		b.havePreedit = false
+		b.mu.Unlock()
+
+		if havePreedit && mode != inlinecfg.Off {
+			empty := C.CString("")
+			C.omarchy_im_set_preedit(b.im, empty, 0, 0)
+			C.free(unsafe.Pointer(empty))
+		}
+		return
+	}
+
+	preedit := ctx.Composition.Preedit
+	if mode == inlinecfg.Preview && ctx.Commit != "" {
+		preedit = ctx.Commit
+	}
+
+	// The composition is empty: the focused client must not show any leftover
+	// preedit or preview text, regardless of the mode.  Send an explicit empty
+	// preedit whenever we previously showed something, or whenever the mode
+	// would render text, to force a client-side refresh.
+	//
+	// We use the *composition* preedit to decide emptiness, not the rendered
+	// preview, because in Preview mode ctx.Commit can keep a stale non-empty
+	// value after Backspace empties the composition.  Using that stale value
+	// here would re-render leftover text instead of clearing it.
+	if ctx.Composition.Preedit == "" {
+		// The composition is gone; stop the synthetic repeat so the held key
+		// does not keep re-entering input or deleting the field.
+		if b.im != nil {
+			C.omarchy_im_disarm_repeat(b.im)
+		}
+		b.mu.Lock()
+		prev := b.havePreedit
+		b.havePreedit = false
+		b.mu.Unlock()
+
+		if prev || mode != inlinecfg.Off {
+			empty := C.CString("")
+			C.omarchy_im_set_preedit(b.im, empty, 0, 0)
+			C.free(unsafe.Pointer(empty))
+		}
+		return
+	}
+
+	// Mode is Off with a non-empty composition: the preedit lives only on
+	// the bar widget, the client must not see it.  If we previously showed
+	// inline text, clear it now.
+	if mode == inlinecfg.Off {
+		b.mu.Lock()
+		prev := b.havePreedit
+		b.havePreedit = false
+		b.mu.Unlock()
+
+		if prev {
+			empty := C.CString("")
+			C.omarchy_im_set_preedit(b.im, empty, 0, 0)
+			C.free(unsafe.Pointer(empty))
+		}
+		return
+	}
+
+	cursor := ByteOffset(preedit, ctx.Composition.CursorPos)
+	text := C.CString(preedit)
+	C.omarchy_im_set_preedit(b.im, text, C.int32_t(cursor), C.int32_t(cursor))
+	C.free(unsafe.Pointer(text))
+
 	b.mu.Lock()
-	b.havePreedit = hasPreedit
-	b.composing = hasPreedit
+	b.havePreedit = true
 	b.mu.Unlock()
-
-	// Send preedit according to inline mode.
-	var preedit string
-	switch inlineMode {
-	case inlinecfg.Composition:
-		preedit = ctx.Composition.Preedit
-	case inlinecfg.Preview:
-		// Use the preedit text for preview mode (the converted text
-		// is not separately available in the current rime.Context).
-		preedit = ctx.Composition.Preedit
-	default: // inlinecfg.Off
-		preedit = ""
-	}
-
-	if preedit != "" {
-		// The cursor position is at the end of the preedit for simplicity.
-		// A more sophisticated implementation would track the actual cursor.
-		C.omarchy_im_set_preedit(b.im, C.CString(preedit), C.int32_t(len(preedit)), C.int32_t(len(preedit)))
-	} else if hasPreedit {
-		// Clear preedit if inline mode is off but we have a composition.
-		C.omarchy_im_set_preedit(b.im, C.CString(""), 0, 0)
-	}
-
-	// If a commit happened or the composition was cleared, disarm the repeat timer
-	// so that held keys (like Backspace) don't keep repeating into fresh text.
-	if ctx.Commit != "" || !hasPreedit {
-		C.omarchy_im_disarm_repeat(b.im)
-	}
 }
 
 // clearComposition discards the current composition without committing it.
@@ -91,16 +155,34 @@ func (b *WaylandBackend) clearComposition() {
 // onSurroundingText is called when the compositor sends the surrounding text.
 func (b *WaylandBackend) onSurroundingText(text string, cursor, anchor uint32) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	b.surrounding = text
+	b.mu.Unlock()
+	debugLog("surrounding text: %d bytes, cursor=%d anchor=%d\n", len(text), cursor, anchor)
 }
 
-// onContentType is called when the compositor sends the content type (hint/purpose).
+// onContentType enables or disables composing for the focused field.
 func (b *WaylandBackend) onContentType(hint, purpose uint32) {
+	sensitive := SensitiveContent(hint, purpose)
+
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	changed := b.sensitive != sensitive
+	b.sensitive = sensitive
 	b.contentHint = hint
 	b.contentPurpose = purpose
+	b.mu.Unlock()
+
+	if !changed {
+		return
+	}
+
+	if sensitive {
+		log.Printf("Wayland: password field, composing disabled (hint=0x%x purpose=%d)", hint, purpose)
+		// Drop whatever was being composed: it must not be committed into
+		// this field and the preedit must disappear from it.
+		b.clearComposition()
+	} else {
+		debugLog("content type: composing enabled (hint=0x%x purpose=%d)\n", hint, purpose)
+	}
 }
 
 // onTextChangeCause clears the composition when the client reports that

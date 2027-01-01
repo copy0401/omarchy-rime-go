@@ -15,6 +15,7 @@ import (
 	"os"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/omarchy/omarchy-rime-go/internal/inlinecfg"
 	"github.com/omarchy/omarchy-rime-go/internal/rime"
@@ -130,56 +131,101 @@ func (b *WaylandBackend) loop() {
 		case <-b.stop:
 			return
 		default:
-			rc := C.omarchy_im_poll(b.im, 100)
-			if rc < 0 {
-				// Connection lost, attempt to reconnect.
-				if !b.reconnect() {
-					return
-				}
-			}
+		}
 
-			// Send any pending commit text.
-			b.sendPendingCommit()
+		// Commits that did not originate from a key event (a candidate
+		// clicked in the Quickshell bar) are queued by CommitText and sent
+		// here: libwayland is not thread-safe, so only this loop may talk
+		// to the compositor.
+		b.sendPendingCommit()
+
+		// Make sure every request reached the compositor.  Requests queued
+		// while dispatching events (grab_keyboard in im_done, preedit and
+		// commit requests, popup surface creation) stay in the libwayland
+		// output buffer until a flush sends them.
+		C.omarchy_im_flush(b.im)
+
+		rc := C.omarchy_im_poll(b.im, 100)
+		if rc < 0 {
+			// Connection lost, attempt to reconnect.
+			if !b.reconnect() {
+				return
+			}
 		}
 	}
 }
 
-// reconnect attempts to re-establish the Wayland connection.
+// reconnect drops the broken Wayland connection and opens a new one.  It
+// returns false when the backend is stopped while waiting.  libwayland is not
+// thread-safe, so this runs on the event loop goroutine.
 func (b *WaylandBackend) reconnect() bool {
-	b.mu.Lock()
-	b.unavailable = true
-	b.mu.Unlock()
-
-	// Wait a bit before retrying.
-	time.Sleep(500 * time.Millisecond)
-
-	C.omarchy_im_disconnect(b.im)
-	im := C.omarchy_im_connect()
-	if im == nil {
-		return false
+	if b.im != nil {
+		C.omarchy_im_disconnect(b.im)
+		b.im = nil
 	}
 
+	// The per-connection state died with the connection.
 	b.mu.Lock()
-	b.im = im
-	b.unavailable = false
+	b.active = false
 	b.havePreedit = false
 	b.swallowed.reset()
+	b.unavailable = false
 	b.pendingCommit = ""
+	b.sensitive = false
+	b.composing = false
+	b.surrounding = ""
+	b.contentHint = 0
+	b.contentPurpose = 0
 	b.mu.Unlock()
 
-	return true
+	delay := 500 * time.Millisecond
+	for {
+		select {
+		case <-b.stop:
+			return false
+		case <-time.After(delay):
+		}
+
+		im := C.omarchy_im_connect()
+		if im != nil {
+			b.im = im
+			log.Println("Wayland: reconnected to the compositor")
+			return true
+		}
+
+		log.Printf("Wayland: reconnecting to the compositor failed, retrying in %s", delay)
+		delay *= 2
+		if delay > 10*time.Second {
+			delay = 10 * time.Second
+		}
+	}
 }
 
-// sendPendingCommit sends any pending commit text to the client.
+// sendPendingCommit delivers a queued commit to the focused client.  It runs
+// on the event loop goroutine only.
 func (b *WaylandBackend) sendPendingCommit() {
 	b.mu.Lock()
 	text := b.pendingCommit
 	b.pendingCommit = ""
+	active := b.active
+	havePreedit := b.havePreedit
+	b.havePreedit = false
 	b.mu.Unlock()
 
-	if text != "" {
-		C.omarchy_im_commit_text(b.im, C.CString(text))
+	if text == "" || b.im == nil || !active {
+		return
 	}
+
+	if havePreedit {
+		empty := C.CString("")
+		C.omarchy_im_set_preedit(b.im, empty, 0, 0)
+		C.free(unsafe.Pointer(empty))
+	}
+
+	c := C.CString(text)
+	C.omarchy_im_commit_text(b.im, c)
+	C.free(unsafe.Pointer(c))
+	C.omarchy_im_flush(b.im)
 }
 
 // CommitText queues text to be committed to the client on the next loop iteration.
@@ -189,10 +235,12 @@ func (b *WaylandBackend) CommitText(text string) {
 	b.mu.Unlock()
 }
 
-// Stop disconnects from the Wayland display and stops the event loop.
+// Stop tears the Wayland connection down.
 func (b *WaylandBackend) Stop() error {
-	close(b.stop)
+	b.stopOnce.Do(func() { close(b.stop) })
 	<-b.stopped
+
+	setWaylandBackend(nil)
 
 	if b.im != nil {
 		C.omarchy_im_disconnect(b.im)
@@ -243,24 +291,22 @@ func (b *WaylandBackend) GetCaret() CaretPosition {
 	}
 }
 
-// SetInlineMode selects what the focused client sees as the preedit:
-// off (nothing), composition (the raw input code) or preview (the
-// converted text).
+// SetInlineMode selects what the focused client sees as the preedit
+// (inlinecfg.Off, Composition or Preview).
 func (b *WaylandBackend) SetInlineMode(mode string) {
 	b.mu.Lock()
-	b.inlineMode = mode
-	b.mu.Unlock()
+	defer b.mu.Unlock()
+	b.inlineMode = inlinecfg.Normalize(mode)
 }
 
-// SetInline enables or disables inline preedit display.
+// SetInline enables or disables the inline preedit in the focused client.
+// Kept for the --no-inline flag; SetInlineMode is the general form.
 func (b *WaylandBackend) SetInline(enabled bool) {
-	b.mu.Lock()
 	if enabled {
-		b.inlineMode = inlinecfg.Preview
+		b.SetInlineMode(inlinecfg.Composition)
 	} else {
-		b.inlineMode = inlinecfg.Off
+		b.SetInlineMode(inlinecfg.Off)
 	}
-	b.mu.Unlock()
 }
 
 // debugEnabled controls whether debug logging is active.

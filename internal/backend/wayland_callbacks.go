@@ -12,6 +12,7 @@ import "C"
 import (
 	"log"
 	"sync"
+	"unsafe"
 )
 
 var (
@@ -37,11 +38,24 @@ func omarchyGoActivate() {
 	if b == nil {
 		return
 	}
+
 	b.mu.Lock()
 	b.active = true
-	b.havePreedit = false
-	b.pendingCommit = ""
+	wasUnavailable := b.unavailable
+	b.unavailable = false
+	// The content type and surrounding text belong to the text input that
+	// just got the focus.  The compositor only resends them when they
+	// changed, so start from the defaults.
+	b.sensitive = false
+	b.surrounding = ""
+	b.contentHint = 0
+	b.contentPurpose = 0
 	b.mu.Unlock()
+
+	if wasUnavailable {
+		log.Println("Wayland: the input method is available again")
+	}
+	log.Println("Wayland: the input method was activated")
 }
 
 //export omarchyGoDeactivate
@@ -50,10 +64,20 @@ func omarchyGoDeactivate() {
 	if b == nil {
 		return
 	}
+
 	b.mu.Lock()
 	b.active = false
+	havePreedit := b.havePreedit
 	b.havePreedit = false
+	b.swallowed.reset()
 	b.mu.Unlock()
+
+	if havePreedit && b.im != nil {
+		empty := C.CString("")
+		C.omarchy_im_set_preedit(b.im, empty, 0, 0)
+		C.free(unsafe.Pointer(empty))
+	}
+	log.Println("Wayland: the input method was deactivated")
 }
 
 //export omarchyGoDone
@@ -112,17 +136,21 @@ func omarchyGoUnavailable() {
 	if havePreedit && b.im != nil {
 		empty := C.CString("")
 		C.omarchy_im_set_preedit(b.im, empty, 0, 0)
+		C.free(unsafe.Pointer(empty))
 	}
 
+	// The compositor refuses a second input method, the backend retries
+	// with a growing delay.  Only the change of the state is logged, the
+	// retries would fill the log otherwise.
 	if !wasUnavailable {
-		log.Printf("Wayland: input method became unavailable, will retry")
+		log.Printf("Wayland: the input method became unavailable, retrying")
 	}
 }
 
 //export omarchyGoKey
 func omarchyGoKey(serial, tm, key, state C.uint32_t) {
 	b := getWaylandBackend()
-	if b == nil {
+	if b == nil || b.im == nil {
 		return
 	}
 	b.handleKey(uint32(serial), uint32(tm), uint32(key), uint32(state))

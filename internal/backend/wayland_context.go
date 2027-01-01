@@ -13,10 +13,27 @@ import (
 	"log"
 )
 
-// toggleASCII switches between ASCII and Chinese mode.
+// toggleASCII switches between the Chinese and the ASCII mode.
 func (b *WaylandBackend) toggleASCII() {
-	_, err := b.engine.ToggleASCII()
+	ascii, err := b.engine.ToggleASCII()
 	if err != nil {
-		log.Printf("Wayland: toggling ASCII mode failed: %v", err)
+		log.Printf("Wayland: switching the ASCII mode failed: %v", err)
+		return
+	}
+
+	if ascii {
+		log.Println("Wayland: ASCII mode")
+		// Clear the composition when entering ASCII mode.  Clearing the
+		// composition empties the inline preedit, and applyContext forces a
+		// client-side refresh so no leftover inline text remains.  The inline
+		// mode itself is left untouched so switching back to Chinese restores
+		// the previous behavior.
+		ctx, err := b.engine.ClearComposition()
+		if err != nil {
+			log.Printf("Wayland: clearing composition failed: %v", err)
+		}
+		b.applyContext(ctx)
+	} else {
+		log.Println("Wayland: Chinese mode")
 	}
 }
