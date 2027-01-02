@@ -43,7 +43,11 @@ type State struct {
 	ASCII        bool     `json:"ascii,omitempty"`
 	// Inline reports whether the typed preedit is shown inline in the focused
 	// client.  When it is false the bar widget shows the preedit itself.
-	Inline       bool     `json:"inline,omitempty"`
+	Inline bool `json:"inline,omitempty"`
+	// Backend names the backend handling the focused client ("wayland" or
+	// "x11").  The widget uses it to pick the X11 fallback for caret mode:
+	// only the Wayland backend draws the native caret popup.
+	Backend string `json:"backend,omitempty"`
 }
 
 // Menu carries the candidate page the widget renders.

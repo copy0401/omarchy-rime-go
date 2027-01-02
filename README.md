@@ -31,7 +31,7 @@
 ## 功能
 
 - **方案切換與部署**：內嵌 `librime`，列出 `rime-data` 中可用的方案，記住上次選擇；可重建使用者詞典。
-- **列上候選視窗與字體設定**：候選視窗位置（列上／固定底部／跟隨游標）、列上字體與字級、內聯顯示樣式與列上即時開關。
+- **列上候選視窗與字體設定**：候選視窗位置（列上／固定底部／固定頂部／跟隨游標／跟隨文字游標／不顯示）、列上字體與字級、內聯顯示樣式與列上即時開關。
 - **跟隨 Omarchy**：深／淺色模式、強調色、圓角、語言（`zh-TW` / `zh-CN` / `en`）即時跟隨，無需重啟。
 - **Quickshell 整合**：以 JSON 發布 `text`、`alt`、`tooltip`、`class`（`idle` / `composing` / `ascii` / `error`）與 `preedit`、`candidates`、`schema`；Quickshell 以 `FileView` 監看狀態檔。
 - **工作階段診斷**：顯示 Wayland / X11、桌面名稱、`fcitx5`、Quickshell 與 Rime 守護程式是否執行。
@@ -170,6 +170,7 @@ omarchy-rime-uninstall --purge
 | `qt6-base`、`qt6-declarative`、`qt6-wayland` | Qt 6 主控台（Base、QML/Quick、Wayland） |
 | `librime`、`librime-data` | Rime 引擎與共用詞典資料 |
 | `wayland`、`libxcb`、`libxkbcommon`、`xcb-imdkit`、`xcb-util`、`xkeyboard-config` | 守護程式的 Wayland 與 X11/XIM 後端 |
+| `cairo`、`pango` | 守護程式在 Wayland 原生繪製跟隨文字游標的候選卡（文字排版與 shm 緩衝區） |
 
 **建置依賴**（`makedepends`）：`gcc`、`make`、`go`、`wayland-protocols`（產生 Wayland 協定）、`qmake6`。
 
@@ -289,13 +290,18 @@ Omarchy v4 的列由 Quickshell 繪製，沒有 Waybar 的 `custom` 模組協定
    `Super + Shift + I` 也會切換 Rime 方案，不需要修改 Omarchy 的 shell。
 2. **Rime 組字小工具**：`configs/quickshell/copy0401.rime-go` 是標準的 Quickshell
    bar-widget 外掛，以 `FileView` 監看 `/dev/shm/omarchy-rime-go-bar.json`。
-   這個小工具就是輸入法的候選字視窗，有五種顯示模式（主控台「候選視窗」五選一，寫入 ~/.config/omarchy-rime-go/bar.json 的 candidateWindow）：
+   這個小工具就是輸入法的候選字視窗，有六種顯示模式（主控台「候選視窗」六選一，寫入 ~/.config/omarchy-rime-go/bar.json 的 candidateWindow）：
     - bar（預設）：候選字與頁碼固定在列上，緊貼中／英按鈕（原始行為）
     - docked：組字時在**屏幕下方中央**浮出固定候選窗，組字結束自動隱藏；窗內點候選可上屏、滾輪換頁
     - top：組字時在**屏幕頂部中央**浮出固定候選窗，其餘行為同 docked
     - floating：候選窗**跟隨游標**（每 100 ms 輪詢 `hyprctl cursorpos`；Quickshell
       0.3.2 不轉發 cursorMove rawEvent，故無法事件驅動），多螢幕時跟隨游標所在螢幕；
       組字結束自動隱藏
+    - caret：候選窗**跟隨文字游標**。Wayland 後端在 input-method popup surface 上由
+      守護程式原生繪製候選卡（cairo + Pango，主題顏色、圓角、字型與列上小工具一致，
+      支援高 DPI 分數縮放、點擊候選上屏與滾輪換頁），Hyprland 會將它定位在文字游標旁，
+      小工具本身不渲染。X11/XIM 後端目前尚未提供游標位置候選窗，因此在 X11 下此模式
+      會退回 **docked** 固定候選窗（不是假裝跟隨滑鼠）；鍵盤輸入不受影響。
     - none：候選視窗均不顯示，只保留列上的中／英按鈕
     中／英按鈕永遠留在列上。行為跟著方案走：
    - 選字標籤用引擎回報的 `select_labels`——預設是 `1 2 3…`，方案設了
@@ -343,6 +349,7 @@ omarchy plugin add https://github.com/copy0401/omarchy-rime-go --enable  # 外�
 | `pageSize` / `page` / `lastPage` / `totalPages` | 每頁數量、目前頁（1-based）、是否最後頁、總頁數 |
 | `schema` | 目前方案名稱 |
 | `ascii` | ASCII 模式時為 `true` |
+| `backend` | 目前處理聚焦客戶端的後端：`wayland` 或 `x11`（小工具據此決定 caret 模式是否退回 docked） |
 
 ## Rime 資料
 

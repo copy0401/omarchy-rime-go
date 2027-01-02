@@ -12,6 +12,8 @@
  * defines for input-method-v2 implementations.
  */
 
+#define _GNU_SOURCE
+
 #include "wayland_c.h"
 
 #include <errno.h>
@@ -24,10 +26,18 @@
 #include <unistd.h>
 
 #include <wayland-client.h>
+#include <wayland-cursor.h>
 #include <xkbcommon/xkbcommon.h>
+
+#include <linux/input-event-codes.h>
+
+#include <cairo.h>
+#include <pango/pangocairo.h>
 
 #include "input-method-unstable-v2-client-header.h"
 #include "virtual-keyboard-unstable-v1-client-header.h"
+#include "fractional-scale-v1-client-header.h"
+#include "viewporter-client-header.h"
 
 /* Implemented in Go (wayland.go). */
 extern void omarchyGoActivate(void);
@@ -40,6 +50,59 @@ extern void omarchyGoError(const char *message);
 extern void omarchyGoSurroundingText(const char *text, uint32_t cursor, uint32_t anchor);
 extern void omarchyGoContentType(uint32_t hint, uint32_t purpose);
 extern void omarchyGoTextChangeCause(uint32_t cause);
+extern void omarchyGoPopupSelect(int32_t index);
+extern void omarchyGoPopupPage(int32_t back);
+
+#define OMARCHY_POPUP_MAX_BUFFERS 8
+
+struct omarchy_rime_im;
+
+typedef struct omarchy_popup_shm_buffer {
+    struct omarchy_rime_im *owner;
+    struct wl_buffer *buffer;
+    void *data;
+    size_t cap;
+    int32_t width;
+    int32_t height;
+    int32_t stride;
+    int in_use;
+} omarchy_popup_shm_buffer;
+
+typedef struct omarchy_popup_state {
+    int configured;
+    int visible;
+    int mapped;
+    int dirty;
+
+    char *font_family;
+    int32_t font_size;
+    int32_t bar_height;
+    int32_t padding;
+    int32_t extra_width;
+    int32_t spacing;
+    int32_t label_gap;
+    int32_t border_width;
+    int32_t radius;
+    uint32_t background;
+    uint32_t border;
+    uint32_t text;
+
+    char **candidates;
+    char **labels;
+    int32_t count;
+    int32_t highlight;
+    int32_t page;
+    int32_t total_pages;
+    int32_t show_page;
+
+    int32_t layout_width;
+    int32_t layout_height;
+    double *hit_x;
+    double *hit_w;
+    int32_t hit_count;
+    double hit_y;
+    double hit_h;
+} omarchy_popup_state;
 
 struct omarchy_rime_im {
     struct wl_display *display;
@@ -51,6 +114,11 @@ struct omarchy_rime_im {
     struct zwp_virtual_keyboard_v1 *virtual_keyboard;
     struct zwp_input_method_keyboard_grab_v2 *keyboard_grab;
     struct wl_compositor *compositor;
+    struct wl_shm *shm;
+    struct wl_shm_pool *popup_pool;
+    struct wl_buffer *popup_buffer;
+    void *popup_data;
+    size_t popup_size;
 
     struct xkb_context *xkb_ctx;
     struct xkb_keymap *keymap;
@@ -135,14 +203,33 @@ struct omarchy_rime_im {
     int pending_activate;
     int pending_deactivate;
 
-    /* Popup surface for receiving text_input_rectangle events (caret position). */
+    /* Popup surface for receiving text_input_rectangle events (caret position)
+     * and for drawing the caret-mode candidate card. */
     struct wl_surface *popup_surface;
     struct zwp_input_popup_surface_v2 *popup;
+    struct wp_viewport *popup_viewport;
+    struct wp_fractional_scale_v1 *popup_fractional;
+    struct wp_fractional_scale_manager_v1 *fractional_manager;
+    struct wp_viewporter *viewporter;
     int32_t caret_x;
     int32_t caret_y;
     int32_t caret_width;
     int32_t caret_height;
     int has_caret;
+    uint32_t popup_preferred_scale; /* numerator over 120 */
+
+    /* Pointer on the popup surface (click a candidate, wheel to turn pages). */
+    struct wl_pointer *pointer;
+    struct wl_cursor_theme *cursor_theme;
+    struct wl_surface *cursor_surface;
+    int cursor_theme_size;
+    double pointer_x;
+    double pointer_y;
+    int32_t axis_accum;
+    int32_t axis_discrete_pending;
+
+    struct omarchy_popup_state popup_state;
+    omarchy_popup_shm_buffer *popup_buffers[OMARCHY_POPUP_MAX_BUFFERS];
 };
 
 /* ------------------------------------------------------------------ */
@@ -159,6 +246,13 @@ static int64_t now_ms(void) {
 static void grab_keyboard(omarchy_rime_im *self);
 static void release_keyboard(omarchy_rime_im *self);
 
+static void popup_render(omarchy_rime_im *self);
+static void popup_destroy_buffers(omarchy_rime_im *self);
+
+/* ------------------------------------------------------------------ */
+/* Input-method popup surface: caret rectangle + native candidate card */
+/* ------------------------------------------------------------------ */
+
 static void popup_text_input_rectangle(void *data, struct zwp_input_popup_surface_v2 *popup,
                                         int32_t x, int32_t y, int32_t width, int32_t height) {
     (void)popup;
@@ -171,32 +265,704 @@ static void popup_text_input_rectangle(void *data, struct zwp_input_popup_surfac
     self->caret_width = width;
     self->caret_height = height;
     self->has_caret = 1;
+    if (getenv("OMARCHY_RIME_DEBUG"))
+        fprintf(stderr, "[wl] text_input_rectangle x=%d y=%d w=%d h=%d\n", x, y, width, height);
 }
 
 static const struct zwp_input_popup_surface_v2_listener popup_listener = {
     .text_input_rectangle = popup_text_input_rectangle,
 };
 
+static void popup_preferred_scale(void *data, struct wp_fractional_scale_v1 *fs, uint32_t scale) {
+    (void)fs;
+    omarchy_rime_im *self = data;
+    if (!self)
+        return;
+    if (scale == 0)
+        scale = 120;
+    if (self->popup_preferred_scale != scale) {
+        self->popup_preferred_scale = scale;
+        self->popup_state.dirty = 1;
+    }
+}
+
+static const struct wp_fractional_scale_v1_listener popup_fractional_listener = {
+    .preferred_scale = popup_preferred_scale,
+};
+
+static void popup_buffer_release(void *data, struct wl_buffer *buffer) {
+    (void)buffer;
+    omarchy_popup_shm_buffer *entry = data;
+    if (entry)
+        entry->in_use = 0;
+}
+
+static const struct wl_buffer_listener popup_buffer_listener = {
+    .release = popup_buffer_release,
+};
+
+static void popup_shm_buffer_free(omarchy_popup_shm_buffer *entry) {
+    if (!entry)
+        return;
+    if (entry->buffer)
+        wl_buffer_destroy(entry->buffer);
+    if (entry->data && entry->data != MAP_FAILED)
+        munmap(entry->data, entry->cap);
+    free(entry);
+}
+
+static void popup_destroy_buffers(omarchy_rime_im *self) {
+    for (int i = 0; i < OMARCHY_POPUP_MAX_BUFFERS; i++) {
+        if (self->popup_buffers[i]) {
+            popup_shm_buffer_free(self->popup_buffers[i]);
+            self->popup_buffers[i] = NULL;
+        }
+    }
+}
+
+static omarchy_popup_shm_buffer *popup_acquire_buffer(omarchy_rime_im *self, int32_t width, int32_t height) {
+    if (!self->shm || width <= 0 || height <= 0)
+        return NULL;
+
+    size_t stride = (size_t)width * 4;
+    size_t size = stride * (size_t)height;
+
+    /* Reuse a free buffer of the same size. */
+    for (int i = 0; i < OMARCHY_POPUP_MAX_BUFFERS; i++) {
+        omarchy_popup_shm_buffer *entry = self->popup_buffers[i];
+        if (entry && !entry->in_use && entry->width == width && entry->height == height) {
+            entry->in_use = 1;
+            return entry;
+        }
+    }
+
+    /* Otherwise reuse an empty slot, or replace a free buffer of another size. */
+    int slot = -1;
+    for (int i = 0; i < OMARCHY_POPUP_MAX_BUFFERS; i++) {
+        if (!self->popup_buffers[i]) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0) {
+        for (int i = 0; i < OMARCHY_POPUP_MAX_BUFFERS; i++) {
+            if (!self->popup_buffers[i]->in_use) {
+                popup_shm_buffer_free(self->popup_buffers[i]);
+                self->popup_buffers[i] = NULL;
+                slot = i;
+                break;
+            }
+        }
+    }
+    if (slot < 0)
+        return NULL;
+
+    int fd = memfd_create("omarchy-rime-popup", MFD_CLOEXEC);
+    if (fd < 0)
+        return NULL;
+    if (ftruncate(fd, (off_t)size) < 0) {
+        close(fd);
+        return NULL;
+    }
+    void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (data == MAP_FAILED) {
+        close(fd);
+        return NULL;
+    }
+    struct wl_shm_pool *pool = wl_shm_create_pool(self->shm, fd, (int)size);
+    if (!pool) {
+        munmap(data, size);
+        close(fd);
+        return NULL;
+    }
+    struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, width, height, (int)stride, WL_SHM_FORMAT_ARGB8888);
+    wl_shm_pool_destroy(pool);
+    close(fd);
+    if (!buffer) {
+        munmap(data, size);
+        return NULL;
+    }
+
+    omarchy_popup_shm_buffer *entry = calloc(1, sizeof(*entry));
+    if (!entry) {
+        wl_buffer_destroy(buffer);
+        munmap(data, size);
+        return NULL;
+    }
+    entry->owner = self;
+    entry->buffer = buffer;
+    entry->data = data;
+    entry->cap = size;
+    entry->width = width;
+    entry->height = height;
+    entry->stride = (int32_t)stride;
+    entry->in_use = 1;
+    wl_buffer_add_listener(buffer, &popup_buffer_listener, entry);
+    self->popup_buffers[slot] = entry;
+    return entry;
+}
+
+static void popup_rounded_rect(cairo_t *cr, double x, double y, double w, double h, double r) {
+    if (w <= 0 || h <= 0)
+        return;
+    if (r > w / 2.0)
+        r = w / 2.0;
+    if (r > h / 2.0)
+        r = h / 2.0;
+    if (r <= 0) {
+        cairo_rectangle(cr, x, y, w, h);
+        return;
+    }
+    const double pi = 3.14159265358979323846;
+    cairo_new_sub_path(cr);
+    cairo_arc(cr, x + w - r, y + r, r, -pi / 2.0, 0);
+    cairo_arc(cr, x + w - r, y + h - r, r, 0, pi / 2.0);
+    cairo_arc(cr, x + r, y + h - r, r, pi / 2.0, pi);
+    cairo_arc(cr, x + r, y + r, r, pi, 3.0 * pi / 2.0);
+    cairo_close_path(cr);
+}
+
+static void popup_set_source(cairo_t *cr, uint32_t color) {
+    double a = (double)(color & 0xff) / 255.0;
+    double r = (double)((color >> 24) & 0xff) / 255.0;
+    double g = (double)((color >> 16) & 0xff) / 255.0;
+    double b = (double)((color >> 8) & 0xff) / 255.0;
+    cairo_set_source_rgba(cr, r, g, b, a);
+}
+
+static PangoFontDescription *popup_font_description(const omarchy_popup_state *p) {
+    PangoFontDescription *desc = pango_font_description_new();
+    const char *family = (p->font_family && p->font_family[0]) ? p->font_family : "monospace";
+    pango_font_description_set_family(desc, family);
+    pango_font_description_set_absolute_size(desc, (double)(p->font_size > 0 ? p->font_size : 12) * PANGO_SCALE);
+    pango_font_description_set_weight(desc, PANGO_WEIGHT_NORMAL);
+    return desc;
+}
+
+static PangoLayout *popup_make_layout(cairo_t *cr, PangoFontDescription *desc, const char *text, int underline) {
+    PangoLayout *layout = pango_cairo_create_layout(cr);
+    pango_layout_set_font_description(layout, desc);
+    pango_layout_set_text(layout, text ? text : "", -1);
+    if (underline) {
+        PangoAttrList *attrs = pango_attr_list_new();
+        pango_attr_list_insert(attrs, pango_attr_underline_new(PANGO_UNDERLINE_SINGLE));
+        pango_layout_set_attributes(layout, attrs);
+        pango_attr_list_unref(attrs);
+    }
+    return layout;
+}
+
+static void popup_item_label(const omarchy_popup_state *p, int i, char *buffer, size_t size) {
+    if (p->labels && i < (int)p->count && p->labels[i] && p->labels[i][0]) {
+        snprintf(buffer, size, "%s", p->labels[i]);
+    } else {
+        snprintf(buffer, size, "%d", i + 1);
+    }
+}
+
+static void popup_layout_metrics(omarchy_rime_im *self, cairo_t *cr, PangoFontDescription *desc,
+                                 int32_t *label_w, int32_t *label_h, int32_t *value_w, int32_t *value_h,
+                                 int32_t *page_w, int32_t *page_h, double *out_row_w) {
+    omarchy_popup_state *p = &self->popup_state;
+    double row_w = 0;
+    for (int i = 0; i < p->count; i++) {
+        char fallback[32];
+        popup_item_label(p, i, fallback, sizeof(fallback));
+        PangoLayout *l = popup_make_layout(cr, desc, fallback, 0);
+        int w = 0, h = 0;
+        pango_layout_get_pixel_size(l, &w, &h);
+        label_w[i] = w;
+        label_h[i] = h;
+        g_object_unref(l);
+
+        l = popup_make_layout(cr, desc, p->candidates[i] ? p->candidates[i] : "", 0);
+        pango_layout_get_pixel_size(l, &w, &h);
+        value_w[i] = w;
+        value_h[i] = h;
+        g_object_unref(l);
+
+        row_w += label_w[i] + p->label_gap + value_w[i];
+        if (i + 1 < p->count)
+            row_w += p->spacing;
+    }
+    *page_w = 0;
+    *page_h = 0;
+    if (p->show_page) {
+        char page_text[64];
+        snprintf(page_text, sizeof(page_text), "\xe2\x80\xb9%d/%d\xe2\x80\xba", p->page, p->total_pages);
+        if (p->count > 0)
+            row_w += p->spacing;
+        PangoLayout *l = popup_make_layout(cr, desc, page_text, 0);
+        pango_layout_get_pixel_size(l, page_w, page_h);
+        g_object_unref(l);
+        row_w += *page_w;
+    }
+    *out_row_w = row_w;
+}
+
+static void popup_render(omarchy_rime_im *self) {
+    omarchy_popup_state *p = &self->popup_state;
+    if (!self->popup_surface) {
+        p->dirty = 0;
+        p->mapped = 0;
+        return;
+    }
+    if (!p->configured || !p->visible || p->count <= 0) {
+        p->dirty = 0;
+        if (p->mapped) {
+            wl_surface_attach(self->popup_surface, NULL, 0, 0);
+            wl_surface_commit(self->popup_surface);
+            p->mapped = 0;
+        }
+        return;
+    }
+
+    const double scale = self->popup_viewport
+        ? (self->popup_preferred_scale > 0 ? (double)self->popup_preferred_scale / 120.0 : 1.0)
+        : 1.0;
+    const int32_t count = p->count;
+
+    int32_t *label_w = calloc((size_t)count, sizeof(int32_t));
+    int32_t *label_h = calloc((size_t)count, sizeof(int32_t));
+    int32_t *value_w = calloc((size_t)count, sizeof(int32_t));
+    int32_t *value_h = calloc((size_t)count, sizeof(int32_t));
+    if (!label_w || !label_h || !value_w || !value_h) {
+        free(label_w);
+        free(label_h);
+        free(value_w);
+        free(value_h);
+        return;
+    }
+
+    PangoFontDescription *desc = popup_font_description(p);
+    cairo_surface_t *measure_surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
+    cairo_t *measure_cr = cairo_create(measure_surface);
+    cairo_scale(measure_cr, scale, scale);
+    int32_t page_w = 0, page_h = 0;
+    double row_w = 0;
+    popup_layout_metrics(self, measure_cr, desc, label_w, label_h, value_w, value_h, &page_w, &page_h, &row_w);
+    cairo_destroy(measure_cr);
+    cairo_surface_destroy(measure_surface);
+
+    const int32_t width = (int32_t)ceil(row_w + p->padding * 2 + p->extra_width);
+    const int32_t height = p->bar_height + p->padding * 2;
+    if (width <= 0 || height <= 0) {
+        pango_font_description_free(desc);
+        free(label_w);
+        free(label_h);
+        free(value_w);
+        free(value_h);
+        return;
+    }
+
+    /* Hit rectangles are in surface-local (logical) coordinates. */
+    double *hit_x = realloc(p->hit_x, (size_t)count * sizeof(double));
+    double *hit_w = realloc(p->hit_w, (size_t)count * sizeof(double));
+    if (!hit_x || !hit_w) {
+        if (hit_x) p->hit_x = hit_x;
+        if (hit_w) p->hit_w = hit_w;
+        pango_font_description_free(desc);
+        free(label_w);
+        free(label_h);
+        free(value_w);
+        free(value_h);
+        return;
+    }
+    p->hit_x = hit_x;
+    p->hit_w = hit_w;
+    const double row_x = (width - row_w) / 2.0;
+    const double row_y = (height - p->bar_height) / 2.0;
+    double cursor_x = row_x;
+    for (int i = 0; i < count; i++) {
+        double item_w = label_w[i] + p->label_gap + value_w[i];
+        hit_x[i] = cursor_x;
+        hit_w[i] = item_w;
+        cursor_x += item_w + p->spacing;
+    }
+    p->hit_count = count;
+    p->hit_y = row_y;
+    p->hit_h = p->bar_height;
+
+    int32_t buf_w = (int32_t)ceil((double)width * scale);
+    int32_t buf_h = (int32_t)ceil((double)height * scale);
+    if (buf_w < 1) buf_w = 1;
+    if (buf_h < 1) buf_h = 1;
+    omarchy_popup_shm_buffer *entry = popup_acquire_buffer(self, buf_w, buf_h);
+    if (!entry) {
+        /* Leave dirty set: the next poll retries once a buffer is free. */
+        pango_font_description_free(desc);
+        free(label_w);
+        free(label_h);
+        free(value_w);
+        free(value_h);
+        return;
+    }
+
+    memset(entry->data, 0, entry->cap);
+    cairo_surface_t *surface = cairo_image_surface_create_for_data(entry->data, CAIRO_FORMAT_ARGB32, buf_w, buf_h, entry->stride);
+    cairo_t *cr = cairo_create(surface);
+    cairo_scale(cr, scale, scale);
+
+    /* Card background (rounded) and border. */
+    double radius = p->radius;
+    if (radius > width / 2.0) radius = width / 2.0;
+    if (radius > height / 2.0) radius = height / 2.0;
+    popup_rounded_rect(cr, 0, 0, width, height, radius);
+    popup_set_source(cr, p->background);
+    cairo_fill(cr);
+    if (p->border_width > 0) {
+        double bw = p->border_width;
+        if (bw > width) bw = width;
+        if (bw > height) bw = height;
+        double br = radius - bw / 2.0;
+        if (br < 0) br = 0;
+        popup_rounded_rect(cr, bw / 2.0, bw / 2.0, width - bw, height - bw, br);
+        popup_set_source(cr, p->border);
+        cairo_set_line_width(cr, bw);
+        cairo_stroke(cr);
+    }
+
+    /* Candidates: selection label + text, black, selected value underlined. */
+    cursor_x = row_x;
+    for (int i = 0; i < count; i++) {
+        char fallback[32];
+        popup_item_label(p, i, fallback, sizeof(fallback));
+        PangoLayout *label = popup_make_layout(cr, desc, fallback, 0);
+        double y = row_y + (p->bar_height - label_h[i]) / 2.0;
+        cairo_move_to(cr, cursor_x, y);
+        popup_set_source(cr, p->text);
+        pango_cairo_show_layout(cr, label);
+        g_object_unref(label);
+
+        double value_x = cursor_x + label_w[i] + p->label_gap;
+        PangoLayout *value = popup_make_layout(cr, desc, p->candidates[i] ? p->candidates[i] : "", i == p->highlight);
+        y = row_y + (p->bar_height - value_h[i]) / 2.0;
+        cairo_move_to(cr, value_x, y);
+        popup_set_source(cr, p->text);
+        pango_cairo_show_layout(cr, value);
+        g_object_unref(value);
+
+        cursor_x += label_w[i] + p->label_gap + value_w[i] + p->spacing;
+    }
+
+    if (p->show_page) {
+        char page_text[64];
+        snprintf(page_text, sizeof(page_text), "\xe2\x80\xb9%d/%d\xe2\x80\xba", p->page, p->total_pages);
+        PangoLayout *page_layout = popup_make_layout(cr, desc, page_text, 0);
+        double page_x = row_x + row_w - page_w;
+        double page_y = row_y + (p->bar_height - page_h) / 2.0;
+        cairo_move_to(cr, page_x, page_y);
+        popup_set_source(cr, p->text);
+        pango_cairo_show_layout(cr, page_layout);
+        g_object_unref(page_layout);
+    }
+
+    cairo_destroy(cr);
+    cairo_surface_destroy(surface);
+    pango_font_description_free(desc);
+    free(label_w);
+    free(label_h);
+    free(value_w);
+    free(value_h);
+
+    p->layout_width = width;
+    p->layout_height = height;
+
+    wl_surface_attach(self->popup_surface, entry->buffer, 0, 0);
+    if (self->popup_viewport) {
+        wp_viewport_set_source(self->popup_viewport,
+                               wl_fixed_from_double(0), wl_fixed_from_double(0),
+                               wl_fixed_from_double((double)width * scale),
+                               wl_fixed_from_double((double)height * scale));
+        wp_viewport_set_destination(self->popup_viewport, width, height);
+    }
+    wl_surface_damage_buffer(self->popup_surface, 0, 0, buf_w, buf_h);
+    wl_surface_commit(self->popup_surface);
+    p->mapped = 1;
+    p->dirty = 0;
+}
+
+static void popup_state_free(omarchy_rime_im *self) {
+    omarchy_popup_state *p = &self->popup_state;
+    if (p->font_family)
+        free(p->font_family);
+    p->font_family = NULL;
+    for (int i = 0; i < p->count; i++) {
+        free(p->candidates ? p->candidates[i] : NULL);
+        free(p->labels ? p->labels[i] : NULL);
+    }
+    free(p->candidates);
+    free(p->labels);
+    p->candidates = NULL;
+    p->labels = NULL;
+    p->count = 0;
+    free(p->hit_x);
+    free(p->hit_w);
+    p->hit_x = NULL;
+    p->hit_w = NULL;
+    p->hit_count = 0;
+    p->configured = 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Pointer handling on the popup surface                               */
+/* ------------------------------------------------------------------ */
+
+static void popup_set_cursor(omarchy_rime_im *self, struct wl_pointer *pointer, uint32_t serial) {
+    if (!self->shm || !self->compositor || !self->pointer || !pointer)
+        return;
+    int scale = (int)((self->popup_preferred_scale + 59) / 120);
+    if (scale < 1)
+        scale = 1;
+    if (!self->cursor_theme) {
+        self->cursor_theme_size = 24 * scale;
+        self->cursor_theme = wl_cursor_theme_load(NULL, self->cursor_theme_size, self->shm);
+    }
+    if (!self->cursor_theme)
+        return;
+    struct wl_cursor *cursor = wl_cursor_theme_get_cursor(self->cursor_theme, "hand2");
+    if (!cursor)
+        cursor = wl_cursor_theme_get_cursor(self->cursor_theme, "pointer");
+    if (!cursor)
+        cursor = wl_cursor_theme_get_cursor(self->cursor_theme, "left_ptr");
+    if (!cursor || cursor->image_count == 0)
+        return;
+    struct wl_cursor_image *image = cursor->images[0];
+    if (!self->cursor_surface) {
+        self->cursor_surface = wl_compositor_create_surface(self->compositor);
+        if (!self->cursor_surface)
+            return;
+    }
+    int cursor_scale = self->cursor_theme_size / 24;
+    if (cursor_scale < 1) cursor_scale = 1;
+    wl_surface_set_buffer_scale(self->cursor_surface, cursor_scale);
+    wl_surface_attach(self->cursor_surface, wl_cursor_image_get_buffer(image), 0, 0);
+    wl_surface_damage_buffer(self->cursor_surface, 0, 0, image->width, image->height);
+    wl_surface_commit(self->cursor_surface);
+    wl_pointer_set_cursor(pointer, serial, self->cursor_surface,
+                          image->hotspot_x / cursor_scale, image->hotspot_y / cursor_scale);
+}
+
+static void pointer_enter(void *data, struct wl_pointer *pointer, uint32_t serial,
+                          struct wl_surface *surface, wl_fixed_t sx, wl_fixed_t sy) {
+    omarchy_rime_im *self = data;
+    if (!self || surface != self->popup_surface)
+        return;
+    self->pointer_x = wl_fixed_to_double(sx);
+    self->pointer_y = wl_fixed_to_double(sy);
+    popup_set_cursor(self, pointer, serial);
+}
+
+static void pointer_leave(void *data, struct wl_pointer *pointer,
+                          uint32_t serial, struct wl_surface *surface) {
+    (void)data;
+    (void)pointer;
+    (void)serial;
+    (void)surface;
+}
+
+static void pointer_motion(void *data, struct wl_pointer *pointer, uint32_t time,
+                           wl_fixed_t sx, wl_fixed_t sy) {
+    (void)pointer;
+    (void)time;
+    omarchy_rime_im *self = data;
+    if (!self)
+        return;
+    self->pointer_x = wl_fixed_to_double(sx);
+    self->pointer_y = wl_fixed_to_double(sy);
+}
+
+static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t serial,
+                           uint32_t time, uint32_t button, uint32_t state) {
+    (void)pointer;
+    (void)serial;
+    (void)time;
+    omarchy_rime_im *self = data;
+    if (!self || button != BTN_LEFT || state != WL_POINTER_BUTTON_STATE_PRESSED)
+        return;
+    omarchy_popup_state *p = &self->popup_state;
+    if (!p->visible || !p->mapped || p->hit_count <= 0)
+        return;
+    if (self->pointer_y < p->hit_y || self->pointer_y >= p->hit_y + p->hit_h)
+        return;
+    for (int i = 0; i < p->hit_count && i < p->count; i++) {
+        if (self->pointer_x >= p->hit_x[i] && self->pointer_x < p->hit_x[i] + p->hit_w[i]) {
+            omarchyGoPopupSelect(i);
+            return;
+        }
+    }
+}
+
+static void pointer_turn_page(omarchy_rime_im *self, int32_t direction) {
+    if (direction == 0)
+        return;
+    /* Wayland axis: positive scrolls down (previous page); negative scrolls
+     * up (next page), matching the bar widget's wheel handling. */
+    omarchyGoPopupPage(direction > 0 ? 1 : 0);
+}
+
+static void pointer_axis(void *data, struct wl_pointer *pointer, uint32_t time,
+                         uint32_t axis, wl_fixed_t value) {
+    (void)pointer;
+    (void)time;
+    omarchy_rime_im *self = data;
+    if (!self || axis != WL_POINTER_AXIS_VERTICAL_SCROLL)
+        return;
+    omarchy_popup_state *p = &self->popup_state;
+    if (!p->visible || !p->mapped)
+        return;
+    if (self->axis_discrete_pending != 0) {
+        int32_t steps = self->axis_discrete_pending;
+        self->axis_discrete_pending = 0;
+        self->axis_accum = 0;
+        pointer_turn_page(self, steps > 0 ? 1 : -1);
+        return;
+    }
+    self->axis_accum += value;
+    const int32_t threshold = 10 * 256; /* one wheel notch in wl_fixed units */
+    if (self->axis_accum >= threshold) {
+        self->axis_accum = 0;
+        pointer_turn_page(self, 1);
+    } else if (self->axis_accum <= -threshold) {
+        self->axis_accum = 0;
+        pointer_turn_page(self, -1);
+    }
+}
+
+static void pointer_frame(void *data, struct wl_pointer *pointer) {
+    (void)data;
+    (void)pointer;
+}
+
+static void pointer_axis_source(void *data, struct wl_pointer *pointer, uint32_t axis_source) {
+    (void)data;
+    (void)pointer;
+    (void)axis_source;
+}
+
+static void pointer_axis_stop(void *data, struct wl_pointer *pointer, uint32_t time, uint32_t axis) {
+    (void)pointer;
+    (void)time;
+    omarchy_rime_im *self = data;
+    if (!self)
+        return;
+    if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL)
+        self->axis_accum = 0;
+}
+
+static void pointer_axis_discrete(void *data, struct wl_pointer *pointer, uint32_t axis, int32_t discrete) {
+    (void)pointer;
+    omarchy_rime_im *self = data;
+    if (!self || axis != WL_POINTER_AXIS_VERTICAL_SCROLL)
+        return;
+    self->axis_discrete_pending = discrete;
+}
+
+static const struct wl_pointer_listener pointer_listener = {
+    .enter = pointer_enter,
+    .leave = pointer_leave,
+    .motion = pointer_motion,
+    .button = pointer_button,
+    .axis = pointer_axis,
+    .frame = pointer_frame,
+    .axis_source = pointer_axis_source,
+    .axis_stop = pointer_axis_stop,
+    .axis_discrete = pointer_axis_discrete,
+};
+
+static void seat_capabilities(void *data, struct wl_seat *seat, uint32_t caps) {
+    omarchy_rime_im *self = data;
+    if (!self)
+        return;
+    int has_pointer = (caps & WL_SEAT_CAPABILITY_POINTER) != 0;
+    if (has_pointer && !self->pointer) {
+        self->pointer = wl_seat_get_pointer(seat);
+        if (self->pointer)
+            wl_pointer_add_listener(self->pointer, &pointer_listener, self);
+    } else if (!has_pointer && self->pointer) {
+        wl_pointer_destroy(self->pointer);
+        self->pointer = NULL;
+    }
+}
+
+static void seat_name(void *data, struct wl_seat *seat, const char *name) {
+    (void)data;
+    (void)seat;
+    (void)name;
+}
+
+static const struct wl_seat_listener seat_listener = {
+    .capabilities = seat_capabilities,
+    .name = seat_name,
+};
+
+static void destroy_cursor(omarchy_rime_im *self) {
+    if (self->cursor_surface) {
+        wl_surface_destroy(self->cursor_surface);
+        self->cursor_surface = NULL;
+    }
+    if (self->cursor_theme) {
+        wl_cursor_theme_destroy(self->cursor_theme);
+        self->cursor_theme = NULL;
+    }
+    self->cursor_theme_size = 0;
+}
+
+static void destroy_popup_surface(omarchy_rime_im *self);
+
 static void create_popup_surface(omarchy_rime_im *self) {
     if (!self->compositor || !self->input_method)
         return;
 
+    if (self->popup_surface)
+        destroy_popup_surface(self);
+
     self->popup_surface = wl_compositor_create_surface(self->compositor);
     if (!self->popup_surface)
         return;
+    wl_surface_set_buffer_scale(self->popup_surface, 1);
 
+    if (self->viewporter) {
+        self->popup_viewport = wp_viewporter_get_viewport(self->viewporter, self->popup_surface);
+    }
     self->popup = zwp_input_method_v2_get_input_popup_surface(self->input_method, self->popup_surface);
     if (!self->popup) {
+        if (self->popup_viewport) {
+            wp_viewport_destroy(self->popup_viewport);
+            self->popup_viewport = NULL;
+        }
         wl_surface_destroy(self->popup_surface);
         self->popup_surface = NULL;
         return;
     }
-
     zwp_input_popup_surface_v2_add_listener(self->popup, &popup_listener, self);
+
+    if (self->fractional_manager) {
+        self->popup_fractional = wp_fractional_scale_manager_v1_get_fractional_scale(
+            self->fractional_manager, self->popup_surface);
+        if (self->popup_fractional)
+            wp_fractional_scale_v1_add_listener(self->popup_fractional, &popup_fractional_listener, self);
+    }
+
     self->has_caret = 0;
+    self->popup_preferred_scale = 120;
+    self->popup_state.mapped = 0;
+    self->popup_state.visible = 0;
+    self->popup_state.dirty = 0;
+    self->popup_state.hit_count = 0;
 }
 
 static void destroy_popup_surface(omarchy_rime_im *self) {
+    if (!self)
+        return;
+    if (self->popup_fractional) {
+        wp_fractional_scale_v1_destroy(self->popup_fractional);
+        self->popup_fractional = NULL;
+    }
+    if (self->popup_viewport) {
+        wp_viewport_destroy(self->popup_viewport);
+        self->popup_viewport = NULL;
+    }
     if (self->popup) {
         zwp_input_popup_surface_v2_destroy(self->popup);
         self->popup = NULL;
@@ -205,7 +971,15 @@ static void destroy_popup_surface(omarchy_rime_im *self) {
         wl_surface_destroy(self->popup_surface);
         self->popup_surface = NULL;
     }
+    popup_destroy_buffers(self);
     self->has_caret = 0;
+    self->popup_state.mapped = 0;
+    self->popup_state.visible = 0;
+    self->popup_state.dirty = 0;
+    self->popup_state.hit_count = 0;
+    self->popup_preferred_scale = 120;
+    self->axis_accum = 0;
+    self->axis_discrete_pending = 0;
 }
 
 static void im_activate(void *data, struct zwp_input_method_v2 *im) {
@@ -658,11 +1432,23 @@ static void registry_global(void *data, struct wl_registry *registry, uint32_t n
     omarchy_rime_im *self = data;
 
     if (strcmp(interface, "wl_seat") == 0) {
-        if (!self->seat)
+        if (!self->seat) {
             self->seat = wl_registry_bind(registry, name, &wl_seat_interface, version < 5 ? version : 5);
+            if (self->seat)
+                wl_seat_add_listener(self->seat, &seat_listener, self);
+        }
+    } else if (strcmp(interface, "wp_fractional_scale_manager_v1") == 0) {
+        if (!self->fractional_manager)
+            self->fractional_manager = wl_registry_bind(registry, name, &wp_fractional_scale_manager_v1_interface, 1);
+    } else if (strcmp(interface, "wp_viewporter") == 0) {
+        if (!self->viewporter)
+            self->viewporter = wl_registry_bind(registry, name, &wp_viewporter_interface, 1);
     } else if (strcmp(interface, "wl_compositor") == 0) {
         if (!self->compositor)
             self->compositor = wl_registry_bind(registry, name, &wl_compositor_interface, version < 4 ? version : 4);
+    } else if (strcmp(interface, "wl_shm") == 0) {
+        if (!self->shm)
+            self->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
     } else if (strcmp(interface, "zwp_input_method_manager_v2") == 0) {
         if (!self->im_manager)
             self->im_manager = wl_registry_bind(registry, name, &zwp_input_method_manager_v2_interface, version < 1 ? version : 1);
@@ -734,6 +1520,21 @@ void omarchy_im_disconnect(omarchy_rime_im *self) {
         return;
 
     release_keyboard(self);
+    destroy_popup_surface(self);
+    popup_state_free(self);
+    destroy_cursor(self);
+    if (self->pointer) {
+        wl_pointer_destroy(self->pointer);
+        self->pointer = NULL;
+    }
+    if (self->fractional_manager) {
+        wp_fractional_scale_manager_v1_destroy(self->fractional_manager);
+        self->fractional_manager = NULL;
+    }
+    if (self->viewporter) {
+        wp_viewporter_destroy(self->viewporter);
+        self->viewporter = NULL;
+    }
     if (self->virtual_keyboard)
         zwp_virtual_keyboard_v1_destroy(self->virtual_keyboard);
     if (self->input_method)
@@ -929,6 +1730,181 @@ void omarchy_im_forward_key(omarchy_rime_im *self, uint32_t time, uint32_t keyco
     zwp_virtual_keyboard_v1_key(self->virtual_keyboard, time, keycode, state);
     forwarded_key_set_down(self, keycode, state == WL_KEYBOARD_KEY_STATE_PRESSED);
     wl_display_flush(self->display);
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Native caret candidate popup                                        */
+/* ------------------------------------------------------------------ */
+
+static char **popup_parse_strings(const char *buf, size_t len, int32_t count) {
+    if (count <= 0)
+        return NULL;
+    char **out = calloc((size_t)count, sizeof(char *));
+    if (!out)
+        return NULL;
+    const char *p = buf;
+    size_t remain = buf ? len : 0;
+    for (int32_t i = 0; i < count; i++) {
+        if (!p || remain == 0) {
+            out[i] = strdup("");
+            continue;
+        }
+        const char *nul = memchr(p, '\0', remain);
+        size_t l = nul ? (size_t)(nul - p) : remain;
+        out[i] = malloc(l + 1);
+        if (out[i]) {
+            memcpy(out[i], p, l);
+            out[i][l] = '\0';
+        }
+        if (nul) {
+            size_t step = l + 1;
+            p += step;
+            remain -= step;
+        } else {
+            p = NULL;
+            remain = 0;
+        }
+    }
+    return out;
+}
+
+static void popup_free_strings(char **arr, int32_t count) {
+    if (!arr)
+        return;
+    for (int32_t i = 0; i < count; i++)
+        free(arr[i]);
+    free(arr);
+}
+
+static int popup_strings_equal(char **a, const char *b, int32_t count, size_t blen) {
+    /* Compare stored strings against the NUL-separated buffer b. */
+    const char *p = b;
+    size_t remain = blen;
+    for (int32_t i = 0; i < count; i++) {
+        if (!p || remain == 0)
+            return 0;
+        const char *nul = memchr(p, '\0', remain);
+        size_t l = nul ? (size_t)(nul - p) : remain;
+        const char *stored = a && a[i] ? a[i] : "";
+        size_t sl = strlen(stored);
+        if (sl != l || memcmp(stored, p, l) != 0)
+            return 0;
+        if (nul) {
+            size_t step = l + 1;
+            p += step;
+            remain -= step;
+        } else {
+            p = NULL;
+            remain = 0;
+        }
+    }
+    return 1;
+}
+
+void omarchy_im_popup_update(omarchy_rime_im *self,
+                             const char *font_family, int32_t font_size, int32_t bar_height,
+                             int32_t padding, int32_t extra_width, int32_t spacing, int32_t label_gap,
+                             int32_t border_width, int32_t radius,
+                             uint32_t background, uint32_t border, uint32_t text,
+                             const char *candidates, size_t candidates_len,
+                             const char *labels, size_t labels_len,
+                             int32_t count, int32_t highlight,
+                             int32_t page, int32_t total_pages, int32_t show_page) {
+    if (!self)
+        return;
+    omarchy_popup_state *p = &self->popup_state;
+    if (count < 0)
+        count = 0;
+    if (font_size <= 0)
+        font_size = 12;
+    if (bar_height <= 0)
+        bar_height = 26;
+    if (padding < 0)
+        padding = 0;
+    if (extra_width < 0)
+        extra_width = 0;
+    if (spacing < 0)
+        spacing = 0;
+    if (label_gap < 0)
+        label_gap = 0;
+    if (border_width < 0)
+        border_width = 0;
+    if (radius < 0)
+        radius = 0;
+
+    const char *family = (font_family && font_family[0]) ? font_family : "monospace";
+    int changed = 0;
+    if (!p->configured ||
+        !p->font_family || strcmp(p->font_family, family) != 0 ||
+        p->font_size != font_size || p->bar_height != bar_height ||
+        p->padding != padding || p->extra_width != extra_width ||
+        p->spacing != spacing || p->label_gap != label_gap ||
+        p->border_width != border_width || p->radius != radius ||
+        p->background != background || p->border != border || p->text != text) {
+        changed = 1;
+    }
+    int was_visible = p->visible;
+    int had_count = p->count;
+    if ((count > 0) != p->visible) {
+        changed = 1;
+    }
+    if (count != p->count || highlight != p->highlight ||
+        page != p->page || total_pages != p->total_pages || show_page != p->show_page) {
+        changed = 1;
+    }
+    if (count > 0 && (!popup_strings_equal(p->candidates, candidates, count, candidates_len) ||
+                      !popup_strings_equal(p->labels, labels, count, labels_len))) {
+        changed = 1;
+    }
+
+    if (!changed && !p->dirty)
+        return;
+
+    /* Replace the style. */
+    free(p->font_family);
+    p->font_family = strdup(family);
+    p->font_size = font_size;
+    p->bar_height = bar_height;
+    p->padding = padding;
+    p->extra_width = extra_width;
+    p->spacing = spacing;
+    p->label_gap = label_gap;
+    p->border_width = border_width;
+    p->radius = radius;
+    p->background = background;
+    p->border = border;
+    p->text = text;
+
+    /* Replace the content. */
+    popup_free_strings(p->candidates, p->count);
+    popup_free_strings(p->labels, p->count);
+    p->candidates = popup_parse_strings(candidates, candidates_len, count);
+    p->labels = popup_parse_strings(labels, labels_len, count);
+    p->count = p->candidates ? count : 0;
+    if (!p->candidates)
+        p->labels = NULL;
+    p->highlight = highlight;
+    p->page = page;
+    p->total_pages = total_pages;
+    p->show_page = show_page;
+    p->configured = 1;
+    p->visible = p->count > 0;
+    p->dirty = 1;
+    (void)was_visible;
+    (void)had_count;
+
+    if (p->visible && self->popup_surface) {
+        popup_render(self);
+    } else if (!p->visible && p->mapped && self->popup_surface) {
+        wl_surface_attach(self->popup_surface, NULL, 0, 0);
+        wl_surface_commit(self->popup_surface);
+        p->mapped = 0;
+        p->dirty = 0;
+        p->hit_count = 0;
+    }
+    if (self->display)
+        wl_display_flush(self->display);
 }
 
 int omarchy_im_get_caret(const omarchy_rime_im *self, int32_t *out_x, int32_t *out_y, int32_t *out_w, int32_t *out_h) {

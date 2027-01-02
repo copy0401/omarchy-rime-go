@@ -235,3 +235,15 @@ func TestWriteSkipsUnchangedState(t *testing.T) {
 		t.Errorf("the unchanged state rewrote the file (mtime %v)", info.ModTime())
 	}
 }
+
+func TestStateBackendJSON(t *testing.T) {
+	state := BuildState(true, false, "ni", Menu{Candidates: []string{"你好"}}, "luna_pinyin", true)
+	state.Backend = "x11"
+	data, err := json.Marshal(state)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	if !strings.Contains(string(data), `"backend":"x11"`) {
+		t.Fatalf("JSON = %s, want backend field", data)
+	}
+}

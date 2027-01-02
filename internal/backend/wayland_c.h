@@ -9,6 +9,7 @@
 #ifndef OMARCHY_RIME_WAYLAND_C_H
 #define OMARCHY_RIME_WAYLAND_C_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -75,6 +76,20 @@ void omarchy_im_delete_surrounding(omarchy_rime_im *im, uint32_t before_length, 
 
 /* Forward a key event the input method did not consume to the client. */
 void omarchy_im_forward_key(omarchy_rime_im *im, uint32_t time, uint32_t keycode, uint32_t state);
+
+/* Update the native caret candidate card drawn on the input-method popup
+ * surface.  The candidates and labels buffers hold count NUL-terminated UTF-8
+ * strings back to back.  Passing count == 0 hides the card.  Style colors are
+ * packed 0xRRGGBBAA. */
+void omarchy_im_popup_update(omarchy_rime_im *im,
+                             const char *font_family, int32_t font_size, int32_t bar_height,
+                             int32_t padding, int32_t extra_width, int32_t spacing, int32_t label_gap,
+                             int32_t border_width, int32_t radius,
+                             uint32_t background, uint32_t border, uint32_t text,
+                             const char *candidates, size_t candidates_len,
+                             const char *labels, size_t labels_len,
+                             int32_t count, int32_t highlight,
+                             int32_t page, int32_t total_pages, int32_t show_page);
 
 /* Get the current text input rectangle (caret position) from the popup surface.
  * Returns 1 if a rectangle is available, 0 otherwise.  The values are in

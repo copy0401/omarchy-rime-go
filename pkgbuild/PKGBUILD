@@ -5,7 +5,7 @@ pkgdesc='Rime input method for the Omarchy desktop, built on librime'
 arch=('x86_64' 'aarch64')
 license=('MIT')
 depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'librime' 'librime-data' 'wayland'
-         'libxcb' 'libxkbcommon' 'xcb-imdkit' 'xcb-util' 'xkeyboard-config')
+         'cairo' 'pango' 'libxcb' 'libxkbcommon' 'xcb-imdkit' 'xcb-util' 'xkeyboard-config')
 makedepends=('gcc' 'make' 'go' 'wayland-protocols')
 source=()
 sha256sums=()

@@ -62,10 +62,13 @@ omarchy-rime-go/
 │   │   ├── backend.go         # 介面定義
 │   │   ├── keys.go            # 共用 keysym / 修飾鍵工具
 │   │   ├── wayland.go         # Wayland input-method-v2
-│   │   ├── wayland_c.{c,h}    # Wayland 協定實作（鍵盤抓取、preedit、上屏）
+│   │   ├── wayland_popup.go   # caret 候選卡同步（bar.json／主題輪詢、引擎狀態 → 原生 popup）
+│   │   ├── wayland_c.{c,h}    # Wayland 協定實作（鍵盤抓取、preedit、上屏、原生 caret popup）
 │   │   ├── x11.go             # X11 XIM（Go 側）
 │   │   ├── x11_c.{c,h}        # XIM 伺服器（xcb-imdkit、xkbcommon-x11）
-│   │   └── protocol/          # Wayland 協定 XML 與產生器
+│   │   └── protocol/          # Wayland 協定 XML 與產生器（含 fractional-scale-v1、viewporter）
+│   ├── barcfg/                # bar.json 讀取與 candidateWindow 模式正規化
+│   ├── popupstyle/            # caret 候選卡主題色／字型／圓角解析（與 Quickshell 對齊）
 │   ├── lock/                  # 單一實例鎖（flock）
 │   ├── fcitx/                 # fcitx D-Bus controller（Quickshell 方案指示器）
 │   ├── control/               # 主控台 → 守護程式的重新部署 D-Bus 介面
@@ -187,6 +190,17 @@ omarchy-rime-go/
     欄位。命中時直接轉發按鍵、不送 preedit，並清掉組字。`change_cause == other`
     代表客戶端自己的文字變了（GTK 在 enable／reset 時也送），此時丟棄組字。
 
+24. **Wayland caret 候選窗由守護程式原生繪製**：Hyprland 只在 IME popup surface
+    已 map（有 shm buffer）時送 `text_input_rectangle`；payload 是 popup surface
+    相對座標。候選卡由 `wayland_c.c` 以 cairo + Pango 畫進 shm buffer，並用
+    `wp_fractional_scale_manager_v1` + `wp_viewporter` 對齊 monitor scale
+    （buffer 像素 = ceil(logical × scale)，viewporter source = logical × scale、
+    destination = logical；無 viewporter 時強制 scale 1）。主題色／字型／圓角由
+    `internal/popupstyle` 讀 Omarchy theme，再疊加 `~/.config/omarchy/shell.toml`；
+    設定（`bar.json`、theme、`hyprctl` rounding）由 `wayland_popup.go` 在事件迴圈
+    輪詢重載。`caret` 模式的小工具不渲染，但狀態檔會帶 `backend: "x11"`，
+    讓 X11 退回 docked（不可用跟隨滑鼠假裝 caret）。
+
 ## 給 Agent 的工作規範
 
 0. **QML 修改先過語法檢查**：`./bin/build` 會先跑 `scripts/check-qml.sh`。QML 文件只能有一個根物件；不要把多個 `Component`／`Item` 放在 `ApplicationWindow` 後面。自訂元件應拆成獨立 `.qml` 檔並加入 `resources.qrc`。修改後必須實際啟動主控台，不能只看編譯成功。
@@ -228,14 +242,20 @@ omarchy-rime-go/
 - [x] `omarchy-rime --select <n>` 點擊候選直接上屏、`--page next|back` 滾輪換頁
       （沒有組字時 `--page` 是 no-op）
 - [x] 列上「中／英」按鈕左鍵可切換中／英模式（`--toggle-ascii`）、右鍵開主控台
-- [x] 候選視窗五模式（`bar.json` 的 `candidateWindow`，主控台「候選視窗」五選一）：
+- [x] 候選視窗六模式（`bar.json` 的 `candidateWindow`，主控台「候選視窗」六選一）：
   - `bar`：候選字與頁碼留在列上（原行為）
   - `docked`：組字時在屏幕下方中央浮出固定候選窗，組字結束自動隱藏；
         窗內點候選可上屏、滾輪換頁；中／英按鈕永遠留在列上
   - `top`：組字時在屏幕頂部中央浮出固定候選窗，其餘同 `docked`
   - `floating`：候選窗跟隨游標（每 100 ms 輪詢 `hyprctl cursorpos`；
         Quickshell 0.3.2 不轉發 cursorMove rawEvent），多螢幕時跟隨游標所在螢幕
+  - `caret`：跟隨文字游標；Wayland 由守護程式在 input-method popup surface
+        原生繪製（cairo + Pango、主題色／圓角／字型、fractional scale、
+        點擊選字、滾輪換頁），X11 尚未實作 caret 位置，退回 `docked`
   - `none`：候選視窗均不顯示，只保留列上的中／英按鈕
+- [x] `caret` 候選窗在真實 Hyprland 桌面顯示於文字游標旁（截圖確認位置、主題色、
+      全黑文字、選中底線、頁碼，高 DPI 清晰）
+- [ ] `caret` 模式在 X11/XIM 依文字游標定位（目前退回 `docked`）
 - [ ] `docked`／`floating` 候選窗在多螢幕、不同縮放（DPR）下實際人工實測
 - [x] fcitx5 搶走席位或守護程式停止時小工具隱藏（`class: "error"`），恢復後重現
 - [x] `takeover.sh` mask fcitx5 後，fcitx5 不再每兩秒重啟搶席位

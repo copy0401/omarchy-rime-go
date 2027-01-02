@@ -2,7 +2,7 @@
 package backend
 
 /*
-#cgo pkg-config: wayland-client xkbcommon
+#cgo pkg-config: wayland-client wayland-cursor xkbcommon cairo pangocairo
 #cgo CFLAGS: -I${SRCDIR}
 #include <stdlib.h>
 #include "wayland_c.h"
@@ -168,4 +168,22 @@ func omarchyGoModifiers(depressed, latched, locked, group C.uint32_t) {
 //export omarchyGoError
 func omarchyGoError(msg *C.char) {
 	log.Printf("Wayland error: %s", C.GoString(msg))
+}
+
+//export omarchyGoPopupSelect
+func omarchyGoPopupSelect(index C.int32_t) {
+	b := getWaylandBackend()
+	if b == nil {
+		return
+	}
+	b.handlePopupSelect(int(index))
+}
+
+//export omarchyGoPopupPage
+func omarchyGoPopupPage(back C.int32_t) {
+	b := getWaylandBackend()
+	if b == nil {
+		return
+	}
+	b.handlePopupPage(back != 0)
 }

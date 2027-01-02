@@ -9,13 +9,17 @@ import qs.Ui
 
 // Bar widget for the omarchy-rime daemon.
 //
-// The Rime candidates can appear in three places, chosen in the console's
+// The Rime candidates can appear in five places, chosen in the console's
 // settings page (stored in bar.json as "candidateWindow"):
 //   bar      - in the bar itself, next to the middle/English button
 //              (the original behaviour)
 //   docked   - in a fixed window at the bottom centre of the screen
 //   top      - in a fixed window at the top centre of the screen
 //   floating - in a window that follows the cursor
+//   caret    - next to the text caret, drawn natively by the daemon on the
+//              Wayland input-method popup surface (the widget renders
+//              nothing there).  The X11/XIM backend has no caret popup yet,
+//              so on X11 this mode falls back to the docked window.
 //   none     - nowhere; only the middle/English badge stays on the bar
 // The docked, top and floating windows show only while composing and hide as soon
 // as the composition ends.  The candidate the engine has selected (space would
@@ -56,12 +60,18 @@ BarWidget {
   // Where the candidates appear: "bar" (in this widget, the default),
   // "docked" (a fixed window at the bottom centre of the screen),
   // "top" (a fixed window at the top centre),
-  // "floating" (a window that follows the cursor) or "none" (hidden
-  // everywhere; the badge stays).  The console persists the choice in
-  // bar.json; an empty or missing value means the bar.
+  // "floating" (a window that follows the cursor), "caret" (next to the
+  // text caret, drawn natively by the daemon) or "none" (hidden everywhere;
+  // the badge stays).  The console persists the choice in bar.json; an
+  // empty or missing value means the bar.
   readonly property string candidateMode: String(barSettings.candidateWindow || "bar")
-  readonly property bool candidatesInBar: candidateMode === "bar"
-  readonly property bool candidatePanelActive: candidateMode === "docked" || candidateMode === "top" || candidateMode === "floating"
+  // Only the Wayland backend draws the native caret popup.  Keep X11 usable
+  // by falling back to the fixed docked window instead of faking caret with
+  // cursor following.
+  readonly property bool caretOnX11: candidateMode === "caret" && input.backend === "x11"
+  readonly property string effectiveMode: caretOnX11 ? "docked" : candidateMode
+  readonly property bool candidatesInBar: effectiveMode === "bar"
+  readonly property bool candidatePanelActive: effectiveMode === "docked" || effectiveMode === "top" || effectiveMode === "floating"
 
   // Candidates per page: the engine's page_size, capped by the widget
   // setting.  The candidate list from the daemon is one page already.
@@ -279,7 +289,8 @@ BarWidget {
   // composing, in "docked" mode fixed at the bottom centre of the screen,
   // in "top" mode fixed at the top centre, and in "floating" mode following
   // the cursor (which may move between monitors).  In "bar" and "none"
-  // modes this window never maps.
+  // modes, or in "caret" mode on Wayland (the daemon draws its native popup),
+  // this window never maps.
   //
   // The window spans one screen as a fullscreen layer-shell overlay and the
   // candidate card is positioned inside it.  `mask` limits the clickable
@@ -309,7 +320,7 @@ BarWidget {
     // move lands or while the focused monitor is unknown.
     readonly property var windowScreen: {
       var barScreen = root.QsWindow ? root.QsWindow.window.screen : null
-      if (root.candidateMode !== "floating") return barScreen
+      if (root.effectiveMode !== "floating") return barScreen
       // Follow the monitor the pointer is actually on, looked up from the
       // polled cursor position rather than the focused monitor (which can
       // differ when typing in one window and pointing at another).  Falls
@@ -348,7 +359,7 @@ BarWidget {
     // component loads (the state file may hold a composing page), and
     // onVisibleChanged would never fire in that case, leaving the cursor
     // un-polled and the card clamped to the top-left corner.
-    readonly property bool polling: visible && root.candidateMode === "floating"
+    readonly property bool polling: visible && root.effectiveMode === "floating"
 
     Process {
       id: cursorProc
@@ -393,15 +404,15 @@ BarWidget {
     // so it never falls off the edge.
     readonly property real cardX: {
       var x = 0
-      if (root.candidateMode === "floating") x = cursorX - (screen ? screen.x : 0)
+      if (root.effectiveMode === "floating") x = cursorX - (screen ? screen.x : 0)
       else x = (screen ? screen.width : 0) / 2 - card.implicitWidth / 2
       return Math.max(6, Math.min(x, (screen ? screen.width : 0) - card.implicitWidth - 6))
     }
     readonly property real cardY: {
       var y = 0
-      if (root.candidateMode === "floating")
+      if (root.effectiveMode === "floating")
         y = cursorY - (screen ? screen.y : 0) + 16
-      else if (root.candidateMode === "top")
+      else if (root.effectiveMode === "top")
         // Just below the top bar so the candidates do not cover it.
         y = Style.bar.sizeVertical + 8
       else

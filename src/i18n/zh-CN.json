@@ -36,7 +36,6 @@
   "Top": "固定于顶部",
   "Floating": "跟随光标",
   "Show none": "均不显示",
-  "Where the Rime candidates appear: in the bar, in a fixed window at the bottom or top center of the screen, in a floating window that follows the cursor, or nowhere": "Rime 候选词显示的位置：任务栏、屏幕底部或顶部中央的固定窗口、跟随光标的浮动窗口，或均不显示",
   "Code": "输入码",
   "Preview": "预览",
   "Off": "关闭",
@@ -99,5 +98,7 @@
   "Cannot create %1": "无法创建 %1",
   "Could not create a Rime session": "无法创建 Rime 会话",
   "Reset font": "重置字体",
-  "Reset font size": "重置字体大小"
+  "Reset font size": "重置字体大小",
+  "Follow caret": "跟随文字光标",
+  "Where the Rime candidates appear: in the bar, in a fixed window at the bottom or top center of the screen, in a floating window that follows the cursor, next to the text caret, or nowhere": "Rime 候选词显示的位置：任务栏、屏幕底部或顶部中央的固定窗口、跟随光标的浮动窗口、跟随文字光标，或均不显示"
 }

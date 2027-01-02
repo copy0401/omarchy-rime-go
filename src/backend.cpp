@@ -89,7 +89,8 @@ Backend::Backend(QObject *parent) : QObject(parent) {
     m_fontFamilies.clear();
     const QStringList families = QFontDatabase::families();
     for (const QString &family : families)
-        m_fontFamilies.append(family);    writeBarSettings();
+        m_fontFamilies.append(family);
+    writeBarSettings();
 
     connect(&m_deployWatcher, &QFutureWatcher<void>::finished, this, [this] {
         m_deploying = false;
@@ -437,13 +438,14 @@ void Backend::resetBarFontSize() {
 // The candidate window mode controls where the bar widget shows the Rime
 // candidates: in the bar itself (bar), in a fixed window at the bottom center
 // of the screen (docked), in a fixed window at the top center (top), in a
-// floating window that follows the cursor (floating), or nowhere at all
-// (none).  The widget is a separate program, so the choice is persisted in
+// floating window that follows the cursor (floating), next to the text caret
+// (caret, drawn by the daemon on the Wayland input-method popup surface), or
+// nowhere at all (none).  The widget is a separate program, so the choice is persisted in
 // bar.json for it to read.
 void Backend::setBarCandidateWindow(const QString &mode) {
     if (mode != QStringLiteral("bar") && mode != QStringLiteral("docked")
         && mode != QStringLiteral("top") && mode != QStringLiteral("floating")
-        && mode != QStringLiteral("none"))
+        && mode != QStringLiteral("caret") && mode != QStringLiteral("none"))
         return;
     if (mode == m_barCandidateWindow)
         return;

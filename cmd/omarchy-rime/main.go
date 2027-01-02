@@ -9,8 +9,8 @@ import (
 	"log"
 	"os"
 	"os/signal"
-	"strings"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -426,14 +426,20 @@ func main() {
 					x11Backend.SetSchemaName(schemaName)
 				}
 
-				_ = wb.Write(quickshell.BuildState(
+				state := quickshell.BuildState(
 					true,
 					asciiMode,
 					preedit,
 					menu,
 					schemaName,
 					!*noInline,
-				))
+				)
+				if wlBackend != nil && wlBackend.IsActive() {
+					state.Backend = "wayland"
+				} else if x11Backend != nil && x11Backend.IsActive() {
+					state.Backend = "x11"
+				}
+				_ = wb.Write(state)
 			case <-ctx.Done():
 				return
 			}

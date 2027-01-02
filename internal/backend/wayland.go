@@ -2,7 +2,7 @@
 package backend
 
 /*
-#cgo pkg-config: wayland-client xkbcommon
+#cgo pkg-config: wayland-client wayland-cursor xkbcommon cairo pangocairo
 #cgo CFLAGS: -I${SRCDIR}
 #include <stdlib.h>
 #include "wayland_c.h"
@@ -90,6 +90,10 @@ type WaylandBackend struct {
 	// off (nothing), composition (the raw input code) or preview (the
 	// converted text).  See internal/inlinecfg.
 	inlineMode string
+
+	// popup holds the native caret candidate card state.  Only the event
+	// loop goroutine touches it after creation.
+	popup popupRuntime
 }
 
 // NewWaylandBackend creates a new Wayland backend with the given engine.
@@ -133,10 +137,15 @@ func (b *WaylandBackend) loop() {
 		default:
 		}
 
+		// Reload bar.json and the theme when they changed, then bring the
+		// native caret candidate card up to date with the engine.
+		b.refreshPopupConfig()
+		b.syncPopupFromEngine()
+
 		// Commits that did not originate from a key event (a candidate
-		// clicked in the Quickshell bar) are queued by CommitText and sent
-		// here: libwayland is not thread-safe, so only this loop may talk
-		// to the compositor.
+		// clicked in the Quickshell bar or the native popup) are queued by
+		// CommitText and sent here: libwayland is not thread-safe, so only
+		// this loop may talk to the compositor.
 		b.sendPendingCommit()
 
 		// Make sure every request reached the compositor.  Requests queued
@@ -151,7 +160,13 @@ func (b *WaylandBackend) loop() {
 			if !b.reconnect() {
 				return
 			}
+			continue
 		}
+
+		// Keys and popup clicks were handled while dispatching events.
+		// Refresh the candidate card right away instead of waiting for the
+		// next loop iteration.
+		b.syncPopupFromEngine()
 	}
 }
 

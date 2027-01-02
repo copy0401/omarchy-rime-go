@@ -40,4 +40,26 @@ wayland-scanner client-header "$vk_xml" "$out/virtual-keyboard-unstable-v1-clien
 wayland-scanner public-code  "$vk_xml" "$out/virtual-keyboard-unstable-v1-code.h"
 wayland-scanner private-code "$vk_xml" "$out/virtual-keyboard-unstable-v1-protocol.c"
 
+# --- fractional-scale-v1 (wp_fractional_scale_manager_v1) -------------------
+fs_xml="$proto/fractional-scale-v1.xml"
+if [[ ! -f "$fs_xml" ]]; then
+  echo "missing $fs_xml" >&2
+  exit 1
+fi
+
+wayland-scanner client-header "$fs_xml" "$out/fractional-scale-v1-client-header.h"
+wayland-scanner public-code  "$fs_xml" "$out/fractional-scale-v1-code.h"
+wayland-scanner private-code "$fs_xml" "$out/fractional-scale-v1-protocol.c"
+
+# --- viewporter (wp_viewporter) ---------------------------------------------
+vp_xml="$proto/viewporter.xml"
+if [[ ! -f "$vp_xml" ]]; then
+  echo "missing $vp_xml" >&2
+  exit 1
+fi
+
+wayland-scanner client-header "$vp_xml" "$out/viewporter-client-header.h"
+wayland-scanner public-code  "$vp_xml" "$out/viewporter-code.h"
+wayland-scanner private-code "$vp_xml" "$out/viewporter-protocol.c"
+
 echo "Wayland protocol bindings regenerated in $out"
