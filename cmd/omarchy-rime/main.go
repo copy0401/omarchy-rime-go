@@ -438,6 +438,13 @@ func main() {
 					state.Backend = "wayland"
 				} else if x11Backend != nil && x11Backend.IsActive() {
 					state.Backend = "x11"
+					if caret := x11Backend.GetCaret(); caret.Valid {
+						state.Caret = true
+						state.CaretX = int(caret.X)
+						state.CaretY = int(caret.Y)
+						state.CaretW = int(caret.W)
+						state.CaretH = int(caret.H)
+					}
 				}
 				_ = wb.Write(state)
 			case <-ctx.Done():

@@ -45,9 +45,16 @@ type State struct {
 	// client.  When it is false the bar widget shows the preedit itself.
 	Inline bool `json:"inline,omitempty"`
 	// Backend names the backend handling the focused client ("wayland" or
-	// "x11").  The widget uses it to pick the X11 fallback for caret mode:
-	// only the Wayland backend draws the native caret popup.
+	// "x11").  Wayland draws the caret popup natively; on X11 the widget uses
+	// the caret rectangle below to place the candidate card.
 	Backend string `json:"backend,omitempty"`
+	// Caret carries the X11/XIM caret rectangle in root coordinates.  The
+	// Wayland backend draws its own native popup and leaves these empty.
+	Caret  bool `json:"caret,omitempty"`
+	CaretX int  `json:"caretX,omitempty"`
+	CaretY int  `json:"caretY,omitempty"`
+	CaretW int  `json:"caretW,omitempty"`
+	CaretH int  `json:"caretH,omitempty"`
 }
 
 // Menu carries the candidate page the widget renders.

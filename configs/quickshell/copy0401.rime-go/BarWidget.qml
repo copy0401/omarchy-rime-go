@@ -16,10 +16,11 @@ import qs.Ui
 //   docked   - in a fixed window at the bottom centre of the screen
 //   top      - in a fixed window at the top centre of the screen
 //   floating - in a window that follows the cursor
-//   caret    - next to the text caret, drawn natively by the daemon on the
-//              Wayland input-method popup surface (the widget renders
-//              nothing there).  The X11/XIM backend has no caret popup yet,
-//              so on X11 this mode falls back to the docked window.
+//   caret    - next to the text caret.  On Wayland the daemon draws it
+//              natively on the input-method popup surface (the widget
+//              renders nothing); on X11 the widget places its card at the
+//              caret rectangle reported through XIM (falling back to docked
+//              when the client does not report one).
 //   none     - nowhere; only the middle/English badge stays on the bar
 // The docked, top and floating windows show only while composing and hide as soon
 // as the composition ends.  The candidate the engine has selected (space would
@@ -61,17 +62,19 @@ BarWidget {
   // "docked" (a fixed window at the bottom centre of the screen),
   // "top" (a fixed window at the top centre),
   // "floating" (a window that follows the cursor), "caret" (next to the
-  // text caret, drawn natively by the daemon) or "none" (hidden everywhere;
+  // text caret: native on Wayland, widget-drawn on X11) or "none" (hidden everywhere;
   // the badge stays).  The console persists the choice in bar.json; an
   // empty or missing value means the bar.
   readonly property string candidateMode: String(barSettings.candidateWindow || "bar")
-  // Only the Wayland backend draws the native caret popup.  Keep X11 usable
-  // by falling back to the fixed docked window instead of faking caret with
-  // cursor following.
+  // The Wayland backend draws the caret popup natively.  On X11 the widget
+  // draws the card at the caret rectangle from the XIM spot location; if the
+  // client never reports one, keep candidates usable with the fixed docked
+  // window instead of faking caret with cursor following.
   readonly property bool caretOnX11: candidateMode === "caret" && input.backend === "x11"
-  readonly property string effectiveMode: caretOnX11 ? "docked" : candidateMode
+  readonly property string effectiveMode: caretOnX11 && input.caret !== true ? "docked" : candidateMode
+  readonly property bool caretInWidget: effectiveMode === "caret" && input.backend === "x11" && input.caret === true
   readonly property bool candidatesInBar: effectiveMode === "bar"
-  readonly property bool candidatePanelActive: effectiveMode === "docked" || effectiveMode === "top" || effectiveMode === "floating"
+  readonly property bool candidatePanelActive: effectiveMode === "docked" || effectiveMode === "top" || effectiveMode === "floating" || caretInWidget
 
   // Candidates per page: the engine's page_size, capped by the widget
   // setting.  The candidate list from the daemon is one page already.
@@ -320,6 +323,16 @@ BarWidget {
     // move lands or while the focused monitor is unknown.
     readonly property var windowScreen: {
       var barScreen = root.QsWindow ? root.QsWindow.window.screen : null
+      if (root.caretInWidget) {
+        var screens = Quickshell.screens
+        for (var i = 0; i < screens.length; i++) {
+          var s = screens[i]
+          if (Number(root.input.caretX || 0) >= s.x && Number(root.input.caretX || 0) < s.x + s.width
+              && Number(root.input.caretY || 0) >= s.y && Number(root.input.caretY || 0) < s.y + s.height) return s
+        }
+        var focused = Hyprland.focusedMonitor ? screenForName(Hyprland.focusedMonitor.name) : null
+        return focused || barScreen
+      }
       if (root.effectiveMode !== "floating") return barScreen
       // Follow the monitor the pointer is actually on, looked up from the
       // polled cursor position rather than the focused monitor (which can
@@ -404,13 +417,16 @@ BarWidget {
     // so it never falls off the edge.
     readonly property real cardX: {
       var x = 0
-      if (root.effectiveMode === "floating") x = cursorX - (screen ? screen.x : 0)
+      if (root.caretInWidget) x = Number(root.input.caretX || 0) - (screen ? screen.x : 0)
+      else if (root.effectiveMode === "floating") x = cursorX - (screen ? screen.x : 0)
       else x = (screen ? screen.width : 0) / 2 - card.implicitWidth / 2
       return Math.max(6, Math.min(x, (screen ? screen.width : 0) - card.implicitWidth - 6))
     }
     readonly property real cardY: {
       var y = 0
-      if (root.effectiveMode === "floating")
+      if (root.caretInWidget)
+        y = Number(root.input.caretY || 0) - (screen ? screen.y : 0) + Number(root.input.caretH || 24) + 8
+      else if (root.effectiveMode === "floating")
         y = cursorY - (screen ? screen.y : 0) + 16
       else if (root.effectiveMode === "top")
         // Just below the top bar so the candidates do not cover it.

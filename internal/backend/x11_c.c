@@ -39,6 +39,8 @@ extern void omarchyGoX11Focus(int focused);
 /* The maximum number of XIM clients that are tracked at the same time. */
 #define OMARCHY_X11_MAX_CLIENTS 16
 
+static int x11_debug(void);
+
 /* The index of the encodings in the list that is handed to xcb_im_create. */
 #define OMARCHY_X11_ENCODING_COMPOUND_TEXT 0
 #define OMARCHY_X11_ENCODING_UTF8_STRING 1
@@ -70,6 +72,17 @@ struct omarchy_rime_x11 {
     int preedit_started;
     uint32_t preedit_length;
     int active;
+
+    /* Caret (spot location) of the focused input context in root
+     * coordinates.  Used by the caret candidate window mode. */
+    int caret_valid;
+    int32_t caret_x;
+    int32_t caret_y;
+    int32_t caret_w;
+    int32_t caret_h;
+    xcb_window_t caret_win;
+    int32_t caret_spot_x;
+    int32_t caret_spot_y;
 };
 
 /* ------------------------------------------------------------------ */
@@ -160,6 +173,72 @@ static int client_use_utf8(omarchy_rime_x11 *self, xcb_im_client_t *client) {
     return entry ? entry->use_utf8 : 0;
 }
 
+/* Refresh the caret position of the focused input context from the XIM
+ * preedit attributes.  Clients report XNSpotLocation relative to their client
+ * window, so it is translated to root coordinates here.  GTK repeats
+ * XIM_SET_IC_VALUES with the same spot on every redraw, so an unchanged
+ * spot/window is skipped. */
+static void update_caret(omarchy_rime_x11 *self) {
+    if (!self || !self->conn || !self->focus_ic) {
+        if (self)
+            self->caret_valid = 0;
+        return;
+    }
+
+    const xcb_im_preedit_attr_t *attr =
+        xcb_im_input_context_get_preedit_attr(self->focus_ic);
+    uint32_t mask = xcb_im_input_context_get_preedit_attr_mask(self->focus_ic);
+    if (!attr || !(mask & XCB_XIM_XNSpotLocation_MASK)) {
+        self->caret_valid = 0;
+        return;
+    }
+
+    xcb_window_t win = xcb_im_input_context_get_client_window(self->focus_ic);
+    if (!win)
+        win = xcb_im_input_context_get_focus_window(self->focus_ic);
+
+    int32_t spot_x = attr->spot_location.x;
+    int32_t spot_y = attr->spot_location.y;
+    int32_t height = 24;
+    if ((mask & XCB_XIM_XNArea_MASK) && attr->area.height > 0)
+        height = attr->area.height;
+
+    if (self->caret_valid && self->caret_win == win &&
+        self->caret_spot_x == spot_x && self->caret_spot_y == spot_y)
+        return;
+
+    xcb_screen_t *screen = xcb_aux_get_screen(self->conn, self->screen);
+    if (!screen)
+        return;
+
+    int32_t root_x = spot_x;
+    int32_t root_y = spot_y;
+    if (win) {
+        xcb_translate_coordinates_reply_t *reply = xcb_translate_coordinates_reply(
+            self->conn,
+            xcb_translate_coordinates(self->conn, win, screen->root, spot_x, spot_y),
+            NULL);
+        if (!reply)
+            return;
+        root_x = reply->dst_x;
+        root_y = reply->dst_y;
+        free(reply);
+    }
+
+    if (x11_debug())
+        fprintf(stderr, "[xim] caret spot=%d,%d win=%u mask=0x%x -> root=%d,%d h=%d\n",
+                spot_x, spot_y, (unsigned)win, mask, root_x, root_y, height);
+
+    self->caret_x = root_x;
+    self->caret_y = root_y;
+    self->caret_w = 1;
+    self->caret_h = height > 0 ? height : 24;
+    self->caret_win = win;
+    self->caret_spot_x = spot_x;
+    self->caret_spot_y = spot_y;
+    self->caret_valid = 1;
+}
+
 /* ------------------------------------------------------------------ */
 /* The XIM callback                                                   */
 /* ------------------------------------------------------------------ */
@@ -190,8 +269,15 @@ static void x11_callback(xcb_im_t *im, xcb_im_client_t *client,
             self->focus_client = NULL;
             self->focus_ic = NULL;
             self->active = 0;
+            self->caret_valid = 0;
             omarchyGoX11Focus(0);
         }
+        return;
+    }
+
+    case XCB_XIM_SET_IC_VALUES: {
+        if (self->focus_ic == ic)
+            update_caret(self);
         return;
     }
 
@@ -199,6 +285,7 @@ static void x11_callback(xcb_im_t *im, xcb_im_client_t *client,
         self->focus_ic = ic;
         self->focus_client = client;
         self->active = 1;
+        update_caret(self);
         omarchyGoX11Focus(1);
         return;
     }
@@ -208,6 +295,7 @@ static void x11_callback(xcb_im_t *im, xcb_im_client_t *client,
             self->focus_ic = NULL;
             self->focus_client = NULL;
             self->active = 0;
+            self->caret_valid = 0;
             omarchyGoX11Focus(0);
         }
         return;
@@ -218,6 +306,7 @@ static void x11_callback(xcb_im_t *im, xcb_im_client_t *client,
             self->focus_ic = NULL;
             self->focus_client = NULL;
             self->active = 0;
+            self->caret_valid = 0;
             omarchyGoX11Focus(0);
         }
         return;
@@ -227,6 +316,7 @@ static void x11_callback(xcb_im_t *im, xcb_im_client_t *client,
         /* The client starts a new composition, drop the preedit. */
         self->preedit_started = 0;
         self->preedit_length = 0;
+        update_caret(self);
         return;
     }
 
@@ -250,6 +340,7 @@ static void x11_callback(xcb_im_t *im, xcb_im_client_t *client,
         self->focus_ic = ic;
         self->focus_client = client;
         self->current_event = event;
+        update_caret(self);
 
         omarchyGoX11Key(sym, mask, keycode, pressed);
 
@@ -610,6 +701,17 @@ int omarchy_x11_set_preedit(omarchy_rime_x11 *self, const char *utf8,
 
     self->preedit_length = characters;
     return 0;
+}
+
+int omarchy_x11_get_caret(const omarchy_rime_x11 *self, int32_t *out_x,
+                          int32_t *out_y, int32_t *out_w, int32_t *out_h) {
+    if (!self || !self->caret_valid)
+        return 0;
+    if (out_x) *out_x = self->caret_x;
+    if (out_y) *out_y = self->caret_y;
+    if (out_w) *out_w = self->caret_w;
+    if (out_h) *out_h = self->caret_h;
+    return 1;
 }
 
 int omarchy_x11_is_active(const omarchy_rime_x11 *self) {

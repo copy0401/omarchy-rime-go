@@ -39,6 +39,11 @@ int omarchy_x11_commit(omarchy_rime_x11 *x11, const char *utf8);
  * characters, counted from the start of the preedit. */
 int omarchy_x11_set_preedit(omarchy_rime_x11 *x11, const char *utf8, uint32_t caret);
 
+/* Caret position of the focused input context in root coordinates.
+ * Returns 1 when a position is available, 0 otherwise. */
+int omarchy_x11_get_caret(const omarchy_rime_x11 *x11, int32_t *out_x,
+                          int32_t *out_y, int32_t *out_w, int32_t *out_h);
+
 /* Whether a client currently uses the input method. */
 int omarchy_x11_is_active(const omarchy_rime_x11 *x11);
 

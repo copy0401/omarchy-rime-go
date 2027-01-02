@@ -44,6 +44,7 @@ type X11Backend struct {
 	swallowed     swallowedKeys
 	schemaName    string
 	pendingCommit string
+	caret         CaretPosition
 
 	// inlineMode controls what the focused client sees as the preedit:
 	// off, composition (the raw input code) or preview.  See internal/inlinecfg.
@@ -122,7 +123,26 @@ func (b *X11Backend) loop() {
 			log.Println("X11: the connection to the X server was lost")
 			return
 		}
+		b.cacheCaret()
 	}
+}
+
+// cacheCaret copies the caret position cached in the C layer into the Go
+// struct.  It runs on the X11 event loop goroutine, the only goroutine that
+// touches the X connection.
+func (b *X11Backend) cacheCaret() {
+	if b.x11 == nil {
+		return
+	}
+	var x, y, w, h C.int32_t
+	valid := C.omarchy_x11_get_caret(b.x11, &x, &y, &w, &h) != 0
+	b.mu.Lock()
+	if valid {
+		b.caret = CaretPosition{X: int32(x), Y: int32(y), W: int32(w), H: int32(h), Valid: true}
+	} else {
+		b.caret = CaretPosition{}
+	}
+	b.mu.Unlock()
 }
 
 // sendPendingCommit delivers a queued commit to the client that holds the XIM
@@ -177,6 +197,15 @@ func (b *X11Backend) IsActive() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.active
+}
+
+// GetCaret returns the focused input context's caret position in X root
+// coordinates.  The caret-mode candidate card on X11 is drawn by the
+// Quickshell widget at this position.
+func (b *X11Backend) GetCaret() CaretPosition {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.caret
 }
 
 // IsAvailable reports whether the XIM server is still connected to the

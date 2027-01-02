@@ -300,8 +300,10 @@ Omarchy v4 的列由 Quickshell 繪製，沒有 Waybar 的 `custom` 模組協定
     - caret：候選窗**跟隨文字游標**。Wayland 後端在 input-method popup surface 上由
       守護程式原生繪製候選卡（cairo + Pango，主題顏色、圓角、字型與列上小工具一致，
       支援高 DPI 分數縮放、點擊候選上屏與滾輪換頁），Hyprland 會將它定位在文字游標旁，
-      小工具本身不渲染。X11/XIM 後端目前尚未提供游標位置候選窗，因此在 X11 下此模式
-      會退回 **docked** 固定候選窗（不是假裝跟隨滑鼠）；鍵盤輸入不受影響。
+      小工具本身不渲染。X11/XIM 後端從 preedit 的 `XNSpotLocation`（spot location）取得
+      文字游標位置並換算成根座標，透過狀態檔 `caret*` 欄位交給列上小工具，在游標下方
+      顯示同一張候選卡（點擊候選上屏、滾輪換頁、多螢幕依游標所在螢幕定位）；客戶端
+      未回報 spot location 時退回 **docked** 固定候選窗（不會假裝跟隨滑鼠）。
     - none：候選視窗均不顯示，只保留列上的中／英按鈕
     中／英按鈕永遠留在列上。行為跟著方案走：
    - 選字標籤用引擎回報的 `select_labels`——預設是 `1 2 3…`，方案設了
@@ -349,7 +351,8 @@ omarchy plugin add https://github.com/copy0401/omarchy-rime-go --enable  # 外�
 | `pageSize` / `page` / `lastPage` / `totalPages` | 每頁數量、目前頁（1-based）、是否最後頁、總頁數 |
 | `schema` | 目前方案名稱 |
 | `ascii` | ASCII 模式時為 `true` |
-| `backend` | 目前處理聚焦客戶端的後端：`wayland` 或 `x11`（小工具據此決定 caret 模式是否退回 docked） |
+| `backend` | 目前處理聚焦客戶端的後端：`wayland` 或 `x11`（小工具據此選擇 Wayland 原生 caret 或 X11 小工具 caret） |
+| `caret` / `caretX` / `caretY` / `caretW` / `caretH` | X11/XIM 聚焦輸入框的文字游標矩形（根座標）；小工具在 `caret` 模式據此定位候選卡，Wayland 不填 |
 
 ## Rime 資料
 

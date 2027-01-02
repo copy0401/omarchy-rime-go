@@ -247,3 +247,19 @@ func TestStateBackendJSON(t *testing.T) {
 		t.Fatalf("JSON = %s, want backend field", data)
 	}
 }
+
+func TestStateCaretJSON(t *testing.T) {
+	state := BuildState(true, false, "ni", Menu{Candidates: []string{"你好"}}, "luna_pinyin", true)
+	state.Backend = "x11"
+	state.Caret = true
+	state.CaretX, state.CaretY, state.CaretW, state.CaretH = 100, 200, 1, 24
+	data, err := json.Marshal(state)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	for _, field := range []string{`"caret":true`, `"caretX":100`, `"caretY":200`, `"caretH":24`} {
+		if !strings.Contains(string(data), field) {
+			t.Errorf("JSON = %s, want %s", data, field)
+		}
+	}
+}

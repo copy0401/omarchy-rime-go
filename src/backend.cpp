@@ -439,8 +439,8 @@ void Backend::resetBarFontSize() {
 // candidates: in the bar itself (bar), in a fixed window at the bottom center
 // of the screen (docked), in a fixed window at the top center (top), in a
 // floating window that follows the cursor (floating), next to the text caret
-// (caret, drawn by the daemon on the Wayland input-method popup surface), or
-// nowhere at all (none).  The widget is a separate program, so the choice is persisted in
+// (caret, drawn by the daemon on the Wayland input-method popup surface or by
+// the bar widget on X11), or nowhere at all (none).  The widget is a separate program, so the choice is persisted in
 // bar.json for it to read.
 void Backend::setBarCandidateWindow(const QString &mode) {
     if (mode != QStringLiteral("bar") && mode != QStringLiteral("docked")

@@ -198,8 +198,13 @@ omarchy-rime-go/
     destination = logical；無 viewporter 時強制 scale 1）。主題色／字型／圓角由
     `internal/popupstyle` 讀 Omarchy theme，再疊加 `~/.config/omarchy/shell.toml`；
     設定（`bar.json`、theme、`hyprctl` rounding）由 `wayland_popup.go` 在事件迴圈
-    輪詢重載。`caret` 模式的小工具不渲染，但狀態檔會帶 `backend: "x11"`，
-    讓 X11 退回 docked（不可用跟隨滑鼠假裝 caret）。
+    輪詢重載。Wayland caret 模式的小工具不渲染；X11 由 `x11_c.c` 的
+    `update_caret()` 在 `SET_IC_FOCUS`／`SET_IC_VALUES`／`RESET_IC`／按鍵事件時讀取
+    XIM preedit 的 `XNSpotLocation`，用 `xcb_translate_coordinates` 換算成根座標，
+    經狀態檔 `caret`/`caretX`/`caretY`/`caretW`/`caretH` 交給小工具在游標下方繪製
+    同一張候選卡（`caretInWidget`）；焦點離開或客戶端未回報 spot 時 `caret` 為 false，
+    小工具退回 docked，**不可**用跟隨滑鼠假裝 caret。GTK 每次重繪都會送一樣的
+    `XIM_SET_IC_VALUES`，C 層以視窗＋spot 快取避免重複的同步 roundtrip。
 
 ## 給 Agent 的工作規範
 
@@ -251,11 +256,14 @@ omarchy-rime-go/
         Quickshell 0.3.2 不轉發 cursorMove rawEvent），多螢幕時跟隨游標所在螢幕
   - `caret`：跟隨文字游標；Wayland 由守護程式在 input-method popup surface
         原生繪製（cairo + Pango、主題色／圓角／字型、fractional scale、
-        點擊選字、滾輪換頁），X11 尚未實作 caret 位置，退回 `docked`
+        點擊選字、滾輪換頁）；X11 由 XIM `XNSpotLocation` 取得游標位置，
+        小工具在游標下方繪製候選卡，未回報位置時退回 `docked`
   - `none`：候選視窗均不顯示，只保留列上的中／英按鈕
 - [x] `caret` 候選窗在真實 Hyprland 桌面顯示於文字游標旁（截圖確認位置、主題色、
       全黑文字、選中底線、頁碼，高 DPI 清晰）
-- [ ] `caret` 模式在 X11/XIM 依文字游標定位（目前退回 `docked`）
+- [x] `caret` 模式在 X11/XIM 依文字游標定位：GTK3（X11）在 Hyprland/Xwayland 下
+      組字時，XIM spot location 換算的根座標與游標一致，候選卡顯示在輸入框游標下方；
+      未回報 spot 時退回 docked
 - [ ] `docked`／`floating` 候選窗在多螢幕、不同縮放（DPR）下實際人工實測
 - [x] fcitx5 搶走席位或守護程式停止時小工具隱藏（`class: "error"`），恢復後重現
 - [x] `takeover.sh` mask fcitx5 後，fcitx5 不再每兩秒重啟搶席位
